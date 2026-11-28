@@ -1,7 +1,63 @@
-# Dog Shelter Management System — три бази даних для мікросервісів
+# Dog Shelter Management System
 
-Практичне заняття №01: проєктування баз даних для мікросервісної архітектури.
-Предметна область — **притулок для собак**.
+## Лаб. 05 — платформа .NET Aspire
+
+`Platform.slnx` об'єднує три сервіси притулку, AppHost, ServiceDefaults, шлюз YARP і агрегатор. Папки попередніх лабораторних описано в розділі 2. У рішенні вони згруповані під `Services`.
+
+| Ресурс Aspire | Сервіс | Сховище | Рядок підключення |
+|---|---|---|---|
+| `dogs-api` | DogsService, каталог собак | SQL Server, `DogsDb`, EF Core | `ConnectionStrings:DogsDatabase` |
+| `adoptions-api` | AdoptionsService, заявки | SQL Server, `AdoptionsDb`, ADO.NET/Dapper | `ConnectionStrings:AdoptionsDb` |
+| `health-api` | HealthService, медичні картки | MongoDB 7, `HealthDb` | `ConnectionStrings:HealthDb` |
+| `aggregator` | Картка заявки на прилаштування | | |
+| `api-gateway` | Зовнішня точка входу YARP | | |
+
+### Запуск
+
+Потрібні .NET 10 SDK для Aspire 13.6.5 AppHost, ASP.NET Core Runtime 8.0 для API та запущений Docker Desktop у режимі Linux-контейнерів. Команда запускає платформу з кореня репозиторію.
+
+```powershell
+dotnet run --project Platform.AppHost
+```
+
+AppHost створює SQL Server і MongoDB із постійними Docker-томами. Пароль SQL Server генерується автоматично й зберігається в User Secrets AppHost. DogsService виконує EF-міграції та наповнює каталог. Для AdoptionsDb AppHost виконує наявні `schema.sql`, `procedures.sql` і `seed.sql` у цьому порядку. HealthService створює індекси й наповнює MongoDB вбудованими тестовими даними. Послідовність запуску — бази -> сервіси -> агрегатор -> шлюз.
+
+Gateway доступний за адресою `http://localhost:5000`. Відкрийте Aspire Dashboard за посиланням із консолі AppHost. Для локальної демонстрації Gateway працює без токена. JWT вмикається налаштуваннями `Jwt__Enabled=true`, `Jwt__Authority` та `Jwt__Audience`.
+
+### Запити через Gateway
+
+```powershell
+$gateway = 'http://localhost:5000'
+$dogId = 'd0000000-0000-0000-0000-000000000001'
+$adopterId = 'b0000000-0000-0000-0000-000000000001'
+
+Invoke-RestMethod "$gateway/api/dogs/$dogId"
+Invoke-RestMethod "$gateway/api/medical-records/by-dog/$dogId"
+$applications = @(Invoke-RestMethod "$gateway/api/applications?adopterId=$adopterId")
+$applicationId = $applications[0].id
+Invoke-RestMethod "$gateway/api/applications/$applicationId"
+
+$cardUrl = "$gateway/api/aggregator/applications/$applicationId/full"
+curl.exe -i $cardUrl
+```
+
+Агрегатор отримує заявку й паралельно завантажує актуальні дані каталогу та короткі медичні відомості для собак у ній. При відмові DogsService або HealthService відповідь має статус `200 OK`, містить доступні дані й список `warnings` із назвою сервісу та ідентифікатором собаки. Якщо базову заявку не знайдено, відповідь має статус `404`. Якщо AdoptionsService недоступний, Gateway повертає відповідь агрегатора зі статусом `503` і ProblemDetails.
+
+### Перевірка в Dashboard
+
+1. У **Resources** дочекайтеся стану `Running` і перевірок `Healthy` для ресурсів, які мають health checks. Зробіть знімок списку.
+2. Виконайте `curl.exe -i $cardUrl` і скопіюйте `X-Correlation-Id` із заголовків. У **Traces** відкрийте запит до `/api/aggregator/applications/{id}/full`. Розгорніть гілки Gateway → Aggregator → AdoptionsService / DogsService / HealthService. На шкалі часу видно паралельні запити до DogsService і HealthService. Для каталогів і заявок перевірте SQL spans, для медичної картки — MongoDB span. Зробіть знімок trace.
+3. У **Structured logs** додайте фільтр за властивістю `CorrelationId` зі скопійованим значенням. Список містить записи шлюзу, агрегатора й трьох API. Зробіть знімок цього списку.
+4. У **Resources** зупиніть `health-api` і повторіть `curl.exe -i $cardUrl`. Збережіть відповідь зі статусом `200 OK`, даними заявки й каталогу та `warnings` для `health-api`. Знову запустіть `health-api` і повторіть запит для повної картки.
+
+Докази перевірки з одного запуску AppHost
+
+- [Десять ресурсів у стані Running](docs/lab-05/resources.jpg)
+- [Траса агрегувального запиту з паралельними викликами, SQL і MongoDB spans](docs/lab-05/trace.jpg)
+- [Структуровані логи п'яти компонентів за одним CorrelationId](docs/lab-05/correlation-logs.jpg)
+- [HTTP 200 із карткою та попередженням після зупинки health-api](docs/lab-05/partial-response.json)
+
+## Попередні лабораторні
 
 ## 1. Предметна область
 
@@ -22,7 +78,7 @@ HealthService/                       Медичні картки (Проєкт �
   HealthService.API / .Application / .Domain / .Infrastructure / .Tests
   database/                          init.js, seed.js, queries.js, samples.json
 docs/erd/                            ERD: catalog.dbml, adoptions.dbml (+ зображення)
-docker-compose.yml                   опційні SQL Server і MongoDB у Docker
+docker-compose.yml                   MongoDB у Docker для окремого запуску HealthService
 ```
 
 ## 3. Bounded Contexts
@@ -53,7 +109,7 @@ docker-compose.yml                   опційні SQL Server і MongoDB у Doc
 | `DogsDb.Dogs.Status` (`Reserved`, `Adopted`) | DogsDb | **DogsDb** (власник) | змінюється DogsService за подіями `ApplicationApproved` / `AgreementSigned` від Adoptions; Adoptions у цю БД не пише (немає dual write) |
 | `DogsDb.Dogs.Status` (`UnderTreatment`) | DogsDb | **DogsDb** (власник) | змінюється DogsService за подією від HealthService |
 
-Поки брокера повідомлень немає (Лаб. 08), події імітують внутрішні endpoint-и:
+Поки брокера повідомлень немає, події імітують внутрішні endpoint-и:
 `PUT /api/internal/dogs/{id}` (Adoptions) і `PUT /api/internal/dogs/{dogId}/name` (Health).
 
 ## 5. Вибір ключів
@@ -97,8 +153,6 @@ docker-compose.yml                   опційні SQL Server і MongoDB у Doc
 ### 7.0 (Опційно) СУБД у Docker
 ```powershell
 docker compose up -d mongo
-# SQL Server: створіть .env за зразком .env.example, потім
-docker compose --profile sql up -d sqlserver
 ```
 
 ### 7.1 DogsService — Проєкт №2 (EF Core)
@@ -183,7 +237,7 @@ mongosh "mongodb://localhost:27017" --file queries.js
 | Прийом | Де |
 |---|---|
 | Embedding | `medicalRecords.allergies[]`, `chronicConditions[]`, `notes[]`; `vaccinations.vaccines[]` |
-| Reference | `vaccinations.medicalRecordId`, `veterinaryVisits.medicalRecordId`, `relatedVisitId`; `dogId` → DogsDb (без FK) |
+| Reference | `vaccinations.medicalRecordId`, `veterinaryVisits.medicalRecordId`, `relatedVisitId`; `dogId` -> DogsDb (без FK) |
 | Гібрид | візит: `medicalRecordId` (reference) + вбудований `dogSnapshot` (знімок) |
 | Гнучка схема | `veterinaryVisits`: Checkup (`weightKg`, `temperatureC`), Surgery (`anesthesia`, `operationNotes`), Emergency (`triageLevel`), FollowUp (`relatedVisitId`) |
 | Денормалізація | `dogName` у всіх колекціях |

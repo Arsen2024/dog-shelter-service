@@ -1,0 +1,34 @@
+{
+  "method": "GET",
+  "path": "/api/aggregator/applications/b4bf8add-9a41-4e02-8ea4-257ccd1df870/full",
+  "status": 200,
+  "headers": {
+    "X-Correlation-Id": "lab05-health-api-stopped"
+  },
+  "body": {
+    "applicationId": "b4bf8add-9a41-4e02-8ea4-257ccd1df870",
+    "status": "UnderReview",
+    "submittedAt": "2026-11-28T16:12:36.8779215",
+    "dogs": [
+      {
+        "dogId": "d0000000-0000-0000-0000-000000000001",
+        "nameAtSubmission": "Rex",
+        "priority": 1,
+        "catalog": {
+          "name": "Rex",
+          "status": "Available",
+          "breed": "Labrador Retriever",
+          "weightKg": 29.5
+        }
+      }
+    ],
+    "warnings": [
+      {
+        "service": "health-api",
+        "code": "unavailable",
+        "message": "health-api is temporarily unavailable.",
+        "dogId": "d0000000-0000-0000-0000-000000000001"
+      }
+    ]
+  }
+}
