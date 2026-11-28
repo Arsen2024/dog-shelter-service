@@ -1,0 +1,30 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UserSecretsId>dogs-platform-lab05-apphost</UserSecretsId>
+    <!-- Use NuGet-restored DCP and Dashboard with dotnet run. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.SqlServer" Version="13.6.5" />
+    <PackageReference Include="Aspire.Hosting.MongoDB" Version="13.6.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../DogsService.API/DogsService.API.csproj" />
+    <ProjectReference Include="../AdoptionService/AdoptionsService.API/AdoptionsService.API.csproj" />
+    <ProjectReference Include="../HealthService/HealthService.API/HealthService.API.csproj" />
+    <ProjectReference Include="../Platform.Aggregator/Platform.Aggregator.csproj" />
+    <ProjectReference Include="../Platform.ApiGateway/Platform.ApiGateway.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../AdoptionService/database/schema.sql;../AdoptionService/database/procedures.sql;../AdoptionService/database/seed.sql"
+          Link="Sql/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

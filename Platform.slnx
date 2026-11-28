@@ -1,0 +1,24 @@
+<Solution>
+  <Project Path="Platform.AppHost/Platform.AppHost.csproj" />
+  <Project Path="Platform.ServiceDefaults/Platform.ServiceDefaults.csproj" />
+  <Project Path="Platform.ApiGateway/Platform.ApiGateway.csproj" />
+  <Project Path="Platform.Aggregator/Platform.Aggregator.csproj" />
+  <Folder Name="/Services/DogsService/">
+    <Project Path="DogsService.API/DogsService.API.csproj" />
+    <Project Path="DogsService.Application/DogsService.Application.csproj" />
+    <Project Path="DogsService.Domain/DogsService.Domain.csproj" />
+    <Project Path="DogsService.Infrastructure/DogsService.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Services/AdoptionsService/">
+    <Project Path="AdoptionService/AdoptionsService.API/AdoptionsService.API.csproj" />
+    <Project Path="AdoptionService/AdoptionsService.Application/AdoptionsService.Application.csproj" />
+    <Project Path="AdoptionService/AdoptionsService.Domain/AdoptionsService.Domain.csproj" />
+    <Project Path="AdoptionService/AdoptionsService.Infrastructure/AdoptionsService.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Services/HealthService/">
+    <Project Path="HealthService/HealthService.API/HealthService.API.csproj" />
+    <Project Path="HealthService/HealthService.Application/HealthService.Application.csproj" />
+    <Project Path="HealthService/HealthService.Domain/HealthService.Domain.csproj" />
+    <Project Path="HealthService/HealthService.Infrastructure/HealthService.Infrastructure.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,68 @@
+using Aspire.Hosting.ApplicationModel;
+
+var builder = DistributedApplication.CreateBuilder(args);
+
+var sqlPassword = builder.AddParameter("sql-password", new GenerateParameterDefault
+{
+    MinLength = 24,
+    MinLower = 1,
+    MinUpper = 1,
+    MinNumeric = 1,
+    MinSpecial = 1
+}, secret: true, persist: true);
+var sql = builder.AddSqlServer("sql-server", password: sqlPassword).WithDataVolume();
+var dogsDb = sql.AddDatabase("DogsDatabase", databaseName: "DogsDb");
+
+var sqlScripts = Path.Combine(AppContext.BaseDirectory, "Sql");
+var adoptionsSetup = string.Join(Environment.NewLine,
+    new[] { "schema.sql", "procedures.sql", "seed.sql" }
+        .Select(file => File.ReadAllText(Path.Combine(sqlScripts, file))));
+var adoptionsDb = sql.AddDatabase("AdoptionsDb").WithCreationScript(adoptionsSetup);
+
+var mongo = builder.AddMongoDB("mongo").WithImageTag("7").WithDataVolume();
+var healthDb = mongo.AddDatabase("HealthDb");
+
+var dogs = builder.AddProject<Projects.DogsService_API>("dogs-api", options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint()
+    .WithEnvironment("Platform__UseHttpsRedirection", "false")
+    .WithReference(dogsDb)
+    .WaitFor(dogsDb)
+    .WithHttpHealthCheck("/health");
+
+var adoptions = builder.AddProject<Projects.AdoptionsService_API>("adoptions-api", options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint()
+    .WithEnvironment("Platform__UseHttpsRedirection", "false")
+    .WithReference(adoptionsDb)
+    .WaitFor(adoptionsDb)
+    .WithHttpHealthCheck("/health");
+
+var health = builder.AddProject<Projects.HealthService_API>("health-api", options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint()
+    .WithEnvironment("Platform__UseHttpsRedirection", "false")
+    .WithReference(healthDb)
+    .WaitFor(healthDb)
+    .WithHttpHealthCheck("/health");
+
+var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator", options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint()
+    .WithReference(adoptions).WaitFor(adoptions)
+    .WithReference(dogs).WaitFor(dogs)
+    .WithReference(health).WaitFor(health)
+    .WithHttpHealthCheck("/health");
+
+var gateway = builder.AddProject<Projects.Platform_ApiGateway>("api-gateway", options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint(port: 5000)
+    .WithExternalHttpEndpoints()
+    .WithReference(adoptions)
+    .WithReference(dogs)
+    .WithReference(health)
+    .WithReference(aggregator).WaitFor(aggregator)
+    .WithHttpHealthCheck("/health");
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    foreach (var project in new[] { dogs, adoptions, health, aggregator, gateway })
+        project.WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName);
+}
+
+builder.Build().Run();
