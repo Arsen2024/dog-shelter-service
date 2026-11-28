@@ -1,12 +1,14 @@
 using AdoptionsService.Application.DTOs;
 using AdoptionsService.Application.Services;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults;
 
 namespace AdoptionsService.API.Controllers;
 
 [ApiController]
 [Route("api/applications")]
-public class ApplicationsController(IApplicationService service, IWebHostEnvironment environment) : ControllerBase
+public class ApplicationsController(
+    IApplicationService service, IWebHostEnvironment environment, ILogger<ApplicationsController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ApplicationListItemDto>>> GetAll([FromQuery] ApplicationListQuery query, CancellationToken ct) =>
@@ -14,8 +16,15 @@ public class ApplicationsController(IApplicationService service, IWebHostEnviron
 
     /// <summary>Заявка з собаками (multi-mapping: один запит).</summary>
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<ApplicationDto>> GetById(Guid id, CancellationToken ct) =>
-        Ok(await service.GetByIdAsync(id, ct));
+    public async Task<ActionResult<ApplicationDto>> GetById(Guid id, CancellationToken ct)
+    {
+        using var activity = BusinessTelemetry.Source.StartActivity("Read adoption application");
+        activity?.SetTag("application.id", id.ToString());
+        var application = await service.GetByIdAsync(id, ct);
+        activity?.SetTag("application.status", application.Status);
+        logger.LogInformation("Read application {ApplicationId} with status {Status}", id, application.Status);
+        return Ok(application);
+    }
 
     /// <summary>Повні деталі: заявник, договір, собаки, вимоги, історія (збережена процедура usp_GetApplicationDetails).</summary>
     [HttpGet("{id:guid}/details")]

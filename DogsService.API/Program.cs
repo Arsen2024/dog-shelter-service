@@ -4,16 +4,11 @@ using DogsService.Domain.Interfaces;
 using DogsService.Infrastructure.DbContext;
 using DogsService.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
-using Serilog;
+using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Serilog: структуровані логи (Console + File), властивості CorrelationId / UserId / RequestPath через LogContext.
-// Рівень Information для Microsoft.EntityFrameworkCore.Database.Command показує SQL (див. appsettings.json).
-builder.Host.UseSerilog((context, services, configuration) => configuration
-    .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services)
-    .Enrich.FromLogContext());
+builder.AddServiceDefaults();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -48,8 +43,7 @@ using (var scope = app.Services.CreateScope())
         await DbSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<ILogger<AppDbContext>>());
 }
 
-app.UseMiddleware<RequestContextMiddleware>();
-app.UseSerilogRequestLogging();
+app.UseCorrelationId();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -61,7 +55,9 @@ if (app.Environment.IsDevelopment())
 
 app.MapGet("/ping", () => "DogsService.Version3.0.0");
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
+    app.UseHttpsRedirection();
+app.MapDefaultEndpoints();
 app.MapControllers();
 
 app.Run();

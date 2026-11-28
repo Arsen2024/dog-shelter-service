@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Platform.ServiceDefaults;
 
 namespace DogsService.API.Middleware;
 
@@ -30,7 +31,7 @@ public sealed class GlobalExceptionHandler(
 
         problem.Instance = httpContext.Request.Path;
         problem.Extensions["traceId"] = httpContext.TraceIdentifier;
-        if (httpContext.Items[RequestContextMiddleware.CorrelationHeader] is string correlationId)
+        if (httpContext.Items[CorrelationIdMiddleware.HeaderName] is string correlationId)
             problem.Extensions["correlationId"] = correlationId;
 
         if (problem.Status >= 500)

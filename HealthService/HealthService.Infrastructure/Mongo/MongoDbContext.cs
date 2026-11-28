@@ -7,11 +7,11 @@ namespace HealthService.Infrastructure.Mongo;
 /// <summary>Єдине місце, де створюються IMongoCollection. Налаштування — через IOptions.</summary>
 public class MongoDbContext
 {
-    public MongoDbContext(IOptions<MongoDbSettings> options)
+    public MongoDbContext(IOptions<MongoDbSettings> options, IMongoClient? client = null)
     {
         var settings = options.Value;
 
-        Client = new MongoClient(settings.ConnectionString);
+        Client = client ?? new MongoClient(settings.ConnectionString);
         Database = Client.GetDatabase(settings.DatabaseName);
     }
 

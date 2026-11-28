@@ -1,12 +1,13 @@
 using DogsService.Application.DTOs;
 using DogsService.Application.Services;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults;
 
 namespace DogsService.API.Controllers;
 
 [ApiController]
 [Route("api/dogs")]
-public class DogsController(IDogService service) : ControllerBase
+public class DogsController(IDogService service, ILogger<DogsController> logger) : ControllerBase
 {
     /// <summary>
     /// Список собак: пагінація (page, pageSize), фільтри (breedId, kennelId, status, search),
@@ -18,8 +19,15 @@ public class DogsController(IDogService service) : ControllerBase
 
     /// <summary>Картка собаки (Eager Loading: один SQL-запит).</summary>
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<DogDetailsDto>> GetById(Guid id, CancellationToken ct) =>
-        Ok(await service.GetByIdAsync(id, ct));
+    public async Task<ActionResult<DogDetailsDto>> GetById(Guid id, CancellationToken ct)
+    {
+        using var activity = BusinessTelemetry.Source.StartActivity("Read dog catalog card");
+        activity?.SetTag("dog.id", id.ToString());
+        var dog = await service.GetByIdAsync(id, ct);
+        activity?.SetTag("dog.status", dog.Status);
+        logger.LogInformation("Read catalog card for dog {DogId} with status {Status}", id, dog.Status);
+        return Ok(dog);
+    }
 
     [HttpPost]
     public async Task<ActionResult<DogDetailsDto>> Create([FromBody] CreateDogDto dto, CancellationToken ct)

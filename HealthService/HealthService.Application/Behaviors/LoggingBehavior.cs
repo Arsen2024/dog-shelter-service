@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -8,33 +7,18 @@ namespace HealthService.Application.Behaviors;
 public class LoggingBehavior<TRequest, TResponse>(ILogger<LoggingBehavior<TRequest, TResponse>> logger)
     : IPipelineBehavior<TRequest, TResponse> where TRequest : notnull
 {
-    private const int MaxLength = 800;
-
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         var requestName = typeof(TRequest).Name;
 
-        logger.LogInformation("Handling {Request} {Payload}", requestName, Serialize(request));
+        logger.LogInformation("Handling {Request}", requestName);
 
         var response = await next();
 
-        logger.LogInformation("Handled {Request} -> {ResponseType} {Response}",
-            requestName, typeof(TResponse).Name, Serialize(response));
+        logger.LogInformation("Handled {Request} with response type {ResponseType}",
+            requestName, typeof(TResponse).Name);
 
         return response;
-    }
-
-    private static string Serialize(object? value)
-    {
-        try
-        {
-            var json = JsonSerializer.Serialize(value);
-            return json.Length <= MaxLength ? json : json[..MaxLength] + "...";
-        }
-        catch
-        {
-            return "<not serializable>";
-        }
     }
 }

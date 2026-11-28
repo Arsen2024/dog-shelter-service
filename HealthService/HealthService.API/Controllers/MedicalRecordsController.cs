@@ -4,16 +4,23 @@ using HealthService.Application.DTOs;
 using HealthService.Application.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults;
 
 namespace HealthService.API.Controllers;
 
 [ApiController]
 [Route("api/medical-records")]
-public class MedicalRecordsController(ISender sender) : ControllerBase
+public class MedicalRecordsController(ISender sender, ILogger<MedicalRecordsController> logger) : ControllerBase
 {
     [HttpGet("by-dog/{dogId:guid}")]
-    public async Task<ActionResult<MedicalRecordDto>> GetByDog(Guid dogId, CancellationToken ct) =>
-        Ok(await sender.Send(new GetMedicalRecordByDogIdQuery(dogId), ct));
+    public async Task<ActionResult<MedicalRecordDto>> GetByDog(Guid dogId, CancellationToken ct)
+    {
+        using var activity = BusinessTelemetry.Source.StartActivity("Read medical record");
+        activity?.SetTag("dog.id", dogId.ToString());
+        var record = await sender.Send(new GetMedicalRecordByDogIdQuery(dogId), ct);
+        logger.LogInformation("Read medical record for dog {DogId}", dogId);
+        return Ok(record);
+    }
 
     [HttpPost]
     public async Task<ActionResult<MedicalRecordDto>> Create([FromBody] CreateMedicalRecordCommand command, CancellationToken ct)

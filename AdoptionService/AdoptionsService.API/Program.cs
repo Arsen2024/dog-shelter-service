@@ -1,8 +1,10 @@
 using AdoptionsService.API.Middleware;
 using AdoptionsService.Application;
 using AdoptionsService.Domain.Interfaces;
+using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -15,7 +17,7 @@ builder.Services.AddProblemDetails(options =>
         ctx.ProblemDetails.Extensions["traceId"] = ctx.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
-// Ім'я рядка підключення збігається з ім'ям ресурсу в Aspire AppHost (AddConnectionString("AdoptionsDb")).
+// Ім'я рядка підключення збігається з ім'ям ресурсу AdoptionsDb в Aspire AppHost.
 // Перевизначається змінною оточення ConnectionStrings__AdoptionsDb.
 var connectionString = builder.Configuration.GetConnectionString("AdoptionsDb")
     ?? throw new InvalidOperationException("Connection string 'AdoptionsDb' is not configured.");
@@ -28,6 +30,7 @@ var app = builder.Build();
 // перевірка конфігурації AutoMapper при старті
 app.Services.AssertMappingConfiguration();
 
+app.UseCorrelationId();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -39,7 +42,9 @@ if (app.Environment.IsDevelopment())
 
 app.MapGet("/ping", () => "AdoptionsService.Version2.0.0");
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
+    app.UseHttpsRedirection();
+app.MapDefaultEndpoints();
 app.MapControllers();
 
 app.Run();
