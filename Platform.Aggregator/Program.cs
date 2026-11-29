@@ -1,7 +1,10 @@
 using System.Text.Json.Serialization;
+using DogShelter.Grpc.Adoptions;
+using DogShelter.Grpc.Dogs;
+using DogShelter.Grpc.Health;
 using Platform.Aggregator;
-using Platform.Aggregator.Clients;
 using Platform.ServiceDefaults;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -9,12 +12,23 @@ builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
 
-builder.Services.AddHttpClient<AdoptionsClient>(client =>
-    client.BaseAddress = new Uri("https+http://adoptions-api"));
-builder.Services.AddHttpClient<DogsClient>(client =>
-    client.BaseAddress = new Uri("https+http://dogs-api"));
-builder.Services.AddHttpClient<HealthClient>(client =>
-    client.BaseAddress = new Uri("https+http://health-api"));
+builder.Services.AddGrpcClient<Adoptions.AdoptionsClient>(client =>
+    client.Address = new Uri("http://_grpc.adoptions-api"));
+builder.Services.AddGrpcClient<DogCatalog.DogCatalogClient>(client =>
+    client.Address = new Uri("http://_grpc.dogs-api"));
+builder.Services.AddGrpcClient<DogHealth.DogHealthClient>(client =>
+    client.Address = new Uri("http://_grpc.health-api"));
+
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
+    builder.AddRedisDistributedCache("redis", configureOptions: options =>
+    {
+        options.AsyncTimeout = 750;
+        options.ConnectTimeout = 1000;
+        options.ConnectRetry = 0;
+        options.BacklogPolicy = BacklogPolicy.FailFast;
+    });
+
+builder.Services.AddSingleton<ApplicationCardCache>();
 builder.Services.AddScoped<ApplicationCardService>();
 
 var app = builder.Build();
