@@ -1,3 +1,4 @@
+using AdoptionsService.API.Grpc;
 using AdoptionsService.API.Middleware;
 using AdoptionsService.Application;
 using AdoptionsService.Domain.Interfaces;
@@ -5,6 +6,7 @@ using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -46,5 +48,6 @@ if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
     app.UseHttpsRedirection();
 app.MapDefaultEndpoints();
 app.MapControllers();
+app.MapGrpcService<AdoptionsGrpcService>();
 
 app.Run();

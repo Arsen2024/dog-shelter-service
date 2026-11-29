@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package shelter.adoptions.v1;
+option csharp_namespace = "DogShelter.Grpc.Adoptions";
+
+import "google/protobuf/timestamp.proto";
+
+// Application details needed to fan out to the catalog and health APIs.
+service Adoptions {
+  rpc GetApplication (GetApplicationRequest) returns (Application);
+}
+
+message GetApplicationRequest {
+  // Non-empty UUID from AdoptionsService.
+  string application_id = 1;
+}
+
+message Application {
+  string application_id = 1;
+  string status = 2;
+  google.protobuf.Timestamp submitted_at = 3;
+  repeated DogAtSubmission dogs = 4;
+}
+
+message DogAtSubmission {
+  string dog_id = 1;
+  // Name captured when the adoption application was submitted.
+  string dog_name = 2;
+  int32 priority = 3;
+}

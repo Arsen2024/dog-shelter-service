@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package shelter.health.v1;
+option csharp_namespace = "DogShelter.Grpc.Health";
+
+// Read-only health summary used by the adoption card.
+service DogHealth {
+  rpc GetMedicalSummary (GetMedicalSummaryRequest) returns (MedicalSummary);
+}
+
+message GetMedicalSummaryRequest {
+  // Non-empty UUID from DogsService.
+  string dog_id = 1;
+}
+
+message MedicalSummary {
+  optional string blood_type = 1;
+  repeated KnownAllergy allergies = 2;
+}
+
+message KnownAllergy {
+  string substance = 1;
+  string severity = 2;
+}

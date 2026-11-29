@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HealthService.API.Grpc;
 using HealthService.API.Middleware;
 using HealthService.Application;
 using HealthService.Application.Abstractions;
@@ -11,6 +12,7 @@ using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -60,5 +62,6 @@ app.MapDefaultEndpoints();
 if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
     app.UseHttpsRedirection();
 app.MapControllers();
+app.MapGrpcService<HealthGrpcService>();
 
 app.Run();
