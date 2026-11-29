@@ -1,5 +1,63 @@
 # Dog Shelter Management System
 
+## Лаб. 06 — gRPC і дворівневе кешування
+
+Для платформи потрібні .NET 10 SDK, ASP.NET Core Runtime 8.0 та Docker Desktop у режимі Linux-контейнерів. Після запуску Docker Desktop виконайте цю команду з кореня репозиторію.
+
+```powershell
+dotnet run --project Platform.AppHost
+```
+
+AppHost запускає Redis із постійним Docker-томом і передає `ConnectionStrings:redis` каталогу та агрегатору. Зовнішні REST-запити йдуть через Gateway на `http://localhost:5000`. Усередині платформи агрегатор викликає три API через логічні адреси `http://_grpc.<ім'я-ресурсу>`. Кожне API має окремий HTTP/2-порт для gRPC і HTTP/1.1-порт для REST. Сервери та клієнти компілюють ті самі контракти з папок `Protos`.
+
+Для Swagger у **Resources** використовуйте endpoint `http` потрібного API. Endpoint `grpc` приймає HTTP/2-виклики.
+
+### Кеш і перевірка інвалідації
+
+| Дані | Ключ | L1, пам'ять | L2, Redis |
+|---|---|---|---|
+| Картка собаки | `dogs:dog:{id:N}` | 20 с без доступу, максимум 1 хв | 5 хв |
+| Перша сторінка каталогу без фільтрів | `dogs:list:default` | 1 хв | 3 хв |
+| Довідник порід | `dogs:reference:breeds` | 2 хв | 10 хв |
+| Повна картка заявки | `aggregator:application-card:{id:N}` | | 45 с |
+
+Після промахів L1 і L2 каталог читає SQL Server і заповнює обидва рівні. Після успішного запису DogsService видаляє картку собаки та стандартний список на обох рівнях перед поверненням відповіді. Фільтровані й нестандартні сторінки обслуговує SQL Server. При недоступності Redis каталог читає з пам'яті або SQL Server. Кеш агрегатора містить повні картки й має власний TTL, тому зміни в каталозі можуть бути відображені в картці заявки із затримкою до 45 с.
+
+```powershell
+$gateway = 'http://localhost:5000'
+$dogId = 'd0000000-0000-0000-0000-000000000001'
+$dogUrl = "$gateway/api/dogs/$dogId"
+
+$before = Invoke-RestMethod $dogUrl
+Invoke-WebRequest $dogUrl -Headers @{ 'X-Correlation-Id' = 'lab06-catalog-warm' }
+Invoke-RestMethod "$dogUrl/weight" -Method Put -ContentType 'application/json' -Body '{"weight":30.25}'
+Invoke-RestMethod $dogUrl
+Invoke-RestMethod "$dogUrl/weight" -Method Put -ContentType 'application/json' -Body (@{ weight = $before.weight } | ConvertTo-Json)
+```
+
+У **Structured logs** знайдіть записи за `CorrelationId=lab06-catalog-warm` і відкрийте пов'язану трасу. Вона містить `Read catalog cache` із тегами `cache.level=L1` і `cache.result=hit`. SQL-span відсутній. Для перевірки L2 дочекайтеся завершення TTL картки в пам'яті та повторіть GET до закінчення TTL Redis. У **Metrics** виберіть `dogs-api`, метр `DogShelter.Cache` і лічильники `cache.hits` та `cache.misses`. Рівень кешу відображає тег `cache.level`.
+
+### Агрегатор і відмови
+
+```powershell
+$adopterId = 'b0000000-0000-0000-0000-000000000001'
+$applicationId = @(Invoke-RestMethod "$gateway/api/applications?adopterId=$adopterId")[0].id
+$cardUrl = "$gateway/api/aggregator/applications/$applicationId/full"
+Invoke-WebRequest $cardUrl -Headers @{ 'X-Correlation-Id' = 'lab06-aggregate' }
+```
+
+На промаху кешу агрегатор отримує заявку, потім паралельно запитує каталог і HealthService. У трасі видно клієнтські й серверні gRPC-spans, а в **Structured logs** можна відфільтрувати логи за `CorrelationId` та переглянути `RpcMethod`, `Peer`, `GrpcStatus` і `ElapsedMs`.
+
+- Щоб перевірити відмову DogsService, зупиніть `dogs-api` у **Resources** і виконайте запит до картки, якої немає в агрегованому кеші. Можна також зачекати 45 с. Відповідь містить `200 OK`, доступні дані й `warnings`. Часткові відповіді агрегатор пропускає під час запису в кеш.
+- Щоб перевірити відмову Redis, зупиніть `redis` і прочитайте собаку, якої немає в L1. GET повертає дані з SQL Server. Після перевірки відновіть `redis`.
+
+### Результати перевірки
+
+- [Повторний запит до DogsService з попаданням у L1 і без SQL-span](docs/lab-06/catalog-cache-hit.jpg)
+- [Траса агрегатора з клієнтськими й серверними gRPC-spans](docs/lab-06/aggregator-grpc.jpg)
+- [Метрика `cache.hits` в Aspire Dashboard](docs/lab-06/cache-hits-metric.jpg)
+- [Методика та виміри HTTP REST і gRPC](docs/lab-06/verification.md)
+
 ## Лаб. 05 — платформа .NET Aspire
 
 `Platform.slnx` об'єднує три сервіси притулку, AppHost, ServiceDefaults, шлюз YARP і агрегатор. Папки попередніх лабораторних описано в розділі 2. У рішенні вони згруповані під `Services`.
