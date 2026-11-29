@@ -35,6 +35,7 @@ public static class Extensions
         var telemetry = builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithMetrics(metrics => metrics
+                .AddMeter("DogShelter.Cache")
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation())
@@ -46,9 +47,10 @@ public static class Extensions
                 tracing.AddAspNetCoreInstrumentation(options => options.Filter =
                         context => context.Request.Path is not { Value: "/health" or "/alive" })
                     .AddHttpClientInstrumentation()
+                    .AddGrpcClientInstrumentation()
                     .AddSqlClientInstrumentation()
                     .AddSource("MongoDB.Driver.Core.Extensions.DiagnosticSources")
-                    .AddSource(BusinessTelemetry.Source.Name, "Yarp.ReverseProxy");
+                    .AddSource(BusinessTelemetry.Source.Name, "DogShelter.Cache", "Yarp.ReverseProxy");
             });
 
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
