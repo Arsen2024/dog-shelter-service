@@ -1,3 +1,4 @@
+using DogsService.API.Grpc;
 using DogsService.API.Middleware;
 using DogsService.Application;
 using DogsService.Domain.Interfaces;
@@ -5,10 +6,22 @@ using DogsService.Infrastructure.DbContext;
 using DogsService.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Platform.ServiceDefaults;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.Services.AddMetrics();
+builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
+
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
+    builder.AddRedisDistributedCache("redis", configureOptions: options =>
+    {
+        options.AsyncTimeout = 750;
+        options.ConnectTimeout = 1000;
+        options.ConnectRetry = 0;
+        options.BacklogPolicy = BacklogPolicy.FailFast;
+    });
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -59,5 +72,6 @@ if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
     app.UseHttpsRedirection();
 app.MapDefaultEndpoints();
 app.MapControllers();
+app.MapGrpcService<DogsGrpcService>();
 
 app.Run();

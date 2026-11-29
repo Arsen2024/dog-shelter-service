@@ -1,13 +1,16 @@
 using AutoMapper;
+using DogsService.Application.Caching;
 using DogsService.Application.DTOs;
 using DogsService.Domain.Exceptions;
 using DogsService.Infrastructure.Abstractions;
 
 namespace DogsService.Application.Services;
 
-public class BreedService(IUnitOfWork uow, IMapper mapper) : IBreedService
+public class BreedService(IUnitOfWork uow, IMapper mapper, DogCache cache) : IBreedService
 {
-    public async Task<List<BreedDto>> GetAllAsync(CancellationToken ct)
+    public Task<List<BreedDto>> GetAllAsync(CancellationToken ct) => cache.GetBreedsAsync(ReadBreedsAsync, ct);
+
+    private async Task<List<BreedDto>> ReadBreedsAsync(CancellationToken ct)
     {
         var breeds = await uow.Breeds.GetAllAsync(ct);
         return mapper.Map<List<BreedDto>>(breeds.OrderBy(b => b.Name));

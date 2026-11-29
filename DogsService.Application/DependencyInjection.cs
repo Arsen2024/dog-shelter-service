@@ -1,4 +1,5 @@
 using AutoMapper;
+using DogsService.Application.Caching;
 using DogsService.Application.Mappings;
 using DogsService.Application.Services;
 using DogsService.Infrastructure;
@@ -21,6 +22,13 @@ public static class DependencyInjection
 
         // валідатори FluentValidation реєструються явно; викликаються через IValidator<T> у сервісах
         services.AddValidatorsFromAssemblyContaining<DogMappingProfile>();
+
+        services.AddMemoryCache(options =>
+        {
+            options.SizeLimit = 1024;
+            options.CompactionPercentage = 0.25;
+        });
+        services.AddSingleton<DogCache>();
 
         services.AddScoped<IDogService, DogService>();
         services.AddScoped<IBreedService, BreedService>();

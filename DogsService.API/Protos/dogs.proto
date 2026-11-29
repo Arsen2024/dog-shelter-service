@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package shelter.dogs.v1;
+option csharp_namespace = "DogShelter.Grpc.Dogs";
+
+// Read-only catalog data for the adoption card.
+service DogCatalog {
+  rpc GetDog (GetDogRequest) returns (Dog);
+  // Returns dogs in request order. The batch accepts at most 100 IDs.
+  rpc GetDogsByIds (GetDogsByIdsRequest) returns (GetDogsByIdsReply);
+}
+
+message GetDogRequest {
+  // Non-empty UUID from DogsService.
+  string dog_id = 1;
+}
+
+message GetDogsByIdsRequest {
+  repeated string dog_ids = 1;
+}
+
+message GetDogsByIdsReply {
+  repeated Dog dogs = 1;
+}
+
+message Dog {
+  string dog_id = 1;
+  string name = 2;
+  string status = 3;
+  optional string breed_name = 4;
+  // Weight in hundredths of a kilogram, preserving SQL decimal precision.
+  int64 weight_hundredths_kg = 5;
+}
