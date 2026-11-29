@@ -21,30 +21,33 @@ var adoptionsDb = sql.AddDatabase("AdoptionsDb").WithCreationScript(adoptionsSet
 
 var mongo = builder.AddMongoDB("mongo").WithImageTag("7").WithDataVolume();
 var healthDb = mongo.AddDatabase("HealthDb");
+var redis = builder.AddRedis("redis").WithDataVolume();
 
 var dogs = builder.AddProject<Projects.DogsService_API>("dogs-api", options => options.ExcludeLaunchProfile = true)
-    .WithHttpEndpoint()
+    .WithRestAndGrpcEndpoints()
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(dogsDb)
     .WaitFor(dogsDb)
-    .WithHttpHealthCheck("/health");
+    .WithReference(redis).WaitFor(redis)
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
 var adoptions = builder.AddProject<Projects.AdoptionsService_API>("adoptions-api", options => options.ExcludeLaunchProfile = true)
-    .WithHttpEndpoint()
+    .WithRestAndGrpcEndpoints()
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(adoptionsDb)
     .WaitFor(adoptionsDb)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
 var health = builder.AddProject<Projects.HealthService_API>("health-api", options => options.ExcludeLaunchProfile = true)
-    .WithHttpEndpoint()
+    .WithRestAndGrpcEndpoints()
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(healthDb)
     .WaitFor(healthDb)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck("/health", endpointName: "http");
 
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator", options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint()
+    .WithReference(redis).WaitFor(redis)
     .WithReference(adoptions).WaitFor(adoptions)
     .WithReference(dogs).WaitFor(dogs)
     .WithReference(health).WaitFor(health)
@@ -66,3 +69,22 @@ if (builder.ExecutionContext.IsRunMode)
 }
 
 builder.Build().Run();
+
+internal static class ProjectEndpoints
+{
+    public static IResourceBuilder<ProjectResource> WithRestAndGrpcEndpoints(
+        this IResourceBuilder<ProjectResource> project)
+    {
+        project.WithHttpEndpoint().WithHttpEndpoint(name: "grpc");
+        var http = project.GetEndpoint("http");
+        var grpc = project.GetEndpoint("grpc");
+
+        return project
+            .WithEnvironment("Kestrel__Endpoints__Rest__Url",
+                ReferenceExpression.Create($"http://localhost:{http.Property(EndpointProperty.TargetPort)}"))
+            .WithEnvironment("Kestrel__Endpoints__Rest__Protocols", "Http1")
+            .WithEnvironment("Kestrel__Endpoints__Grpc__Url",
+                ReferenceExpression.Create($"http://localhost:{grpc.Property(EndpointProperty.TargetPort)}"))
+            .WithEnvironment("Kestrel__Endpoints__Grpc__Protocols", "Http2");
+    }
+}
