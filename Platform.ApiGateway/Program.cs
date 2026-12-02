@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Platform.ApiGateway;
 using Platform.ServiceDefaults;
 using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
@@ -7,6 +8,13 @@ using Yarp.ReverseProxy.Model;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Services.AddProblemDetails();
+if (builder.Configuration.GetSection("Services:aggregator:http").Exists())
+{
+    builder.Services.AddHttpClient(GatewayReadinessCheck.ClientName, client =>
+        client.BaseAddress = new Uri("http://aggregator"));
+    builder.Services.AddHealthChecks().AddCheck<GatewayReadinessCheck>("aggregator",
+        tags: ["ready"], timeout: TimeSpan.FromSeconds(7));
+}
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddServiceDiscoveryDestinationResolver();
@@ -33,7 +41,7 @@ app.UseRouting();
 app.UseCorrelationId();
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path is { Value: "/health" or "/alive" })
+    if (context.Request.Path is { Value: "/health" or "/health/live" or "/alive" })
     {
         await next(context);
         return;

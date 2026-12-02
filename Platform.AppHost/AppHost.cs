@@ -1,6 +1,8 @@
 using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
+var readinessPath = builder.Environment.IsDevelopment() ? "/health" : "/health/ready";
 
 var sqlPassword = builder.AddParameter("sql-password", new GenerateParameterDefault
 {
@@ -29,21 +31,21 @@ var dogs = builder.AddProject<Projects.DogsService_API>("dogs-api", options => o
     .WithReference(dogsDb)
     .WaitFor(dogsDb)
     .WithReference(redis).WaitFor(redis)
-    .WithHttpHealthCheck("/health", endpointName: "http");
+    .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var adoptions = builder.AddProject<Projects.AdoptionsService_API>("adoptions-api", options => options.ExcludeLaunchProfile = true)
     .WithRestAndGrpcEndpoints()
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(adoptionsDb)
     .WaitFor(adoptionsDb)
-    .WithHttpHealthCheck("/health", endpointName: "http");
+    .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var health = builder.AddProject<Projects.HealthService_API>("health-api", options => options.ExcludeLaunchProfile = true)
     .WithRestAndGrpcEndpoints()
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(healthDb)
     .WaitFor(healthDb)
-    .WithHttpHealthCheck("/health", endpointName: "http");
+    .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator", options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint()
@@ -51,7 +53,7 @@ var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator", 
     .WithReference(adoptions).WaitFor(adoptions)
     .WithReference(dogs).WaitFor(dogs)
     .WithReference(health).WaitFor(health)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck(readinessPath);
 
 var gateway = builder.AddProject<Projects.Platform_ApiGateway>("api-gateway", options => options.ExcludeLaunchProfile = true)
     .WithHttpEndpoint(port: 5000)
@@ -60,12 +62,16 @@ var gateway = builder.AddProject<Projects.Platform_ApiGateway>("api-gateway", op
     .WithReference(dogs)
     .WithReference(health)
     .WithReference(aggregator).WaitFor(aggregator)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck(readinessPath);
 
 if (builder.ExecutionContext.IsRunMode)
 {
     foreach (var project in new[] { dogs, adoptions, health, aggregator, gateway })
+    {
         project.WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName);
+        if (builder.Environment.IsDevelopment())
+            project.WithEnvironment("OTEL_METRIC_EXPORT_INTERVAL", "5000");
+    }
 }
 
 builder.Build().Run();
@@ -75,7 +81,7 @@ internal static class ProjectEndpoints
     public static IResourceBuilder<ProjectResource> WithRestAndGrpcEndpoints(
         this IResourceBuilder<ProjectResource> project)
     {
-        project.WithHttpEndpoint().WithHttpEndpoint(name: "grpc");
+        project.WithHttpEndpoint().WithHttpEndpoint(name: "grpc", isProxied: false);
         var http = project.GetEndpoint("http");
         var grpc = project.GetEndpoint("grpc");
 
