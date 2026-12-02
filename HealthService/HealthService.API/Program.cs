@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using HealthService.API.Grpc;
+using HealthService.API.HealthChecks;
+using HealthService.API.Metrics;
 using HealthService.API.Middleware;
 using HealthService.Application;
 using HealthService.Application.Abstractions;
@@ -12,7 +14,9 @@ using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddSingleton<MedicalMetrics>();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
+builder.Services.AddGrpcHealthChecks(options => options.Services.Map("", check => check.Tags.Contains("database")));
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -40,6 +44,8 @@ builder.Services.AddSingleton<IMongoClient>(services =>
     settings.ClusterConfigurator = cluster => cluster.Subscribe(new DiagnosticsActivityEventSubscriber());
     return new MongoClient(settings);
 });
+builder.Services.AddHealthChecks().AddCheck<MongoHealthCheck>(
+    name: "mongodb", tags: ["database", "ready"], timeout: TimeSpan.FromSeconds(5));
 
 var app = builder.Build();
 
@@ -60,8 +66,9 @@ app.MapGet("/ping", () => "HealthService.Version4.0.0");
 app.MapDefaultEndpoints();
 
 if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
-    app.UseHttpsRedirection();
+    app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/health"), branch => branch.UseHttpsRedirection());
 app.MapControllers();
 app.MapGrpcService<HealthGrpcService>();
+app.MapGrpcHealthChecksService().AllowAnonymous();
 
 app.Run();

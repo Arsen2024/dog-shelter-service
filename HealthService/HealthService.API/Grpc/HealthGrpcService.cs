@@ -1,5 +1,6 @@
 using DogShelter.Grpc.Health;
 using Grpc.Core;
+using HealthService.API.Metrics;
 using HealthService.Application.Exceptions;
 using HealthService.Application.Queries;
 using HealthService.Domain.Exceptions;
@@ -7,7 +8,7 @@ using MediatR;
 
 namespace HealthService.API.Grpc;
 
-public sealed class HealthGrpcService(ISender sender) : DogHealth.DogHealthBase
+public sealed class HealthGrpcService(ISender sender, MedicalMetrics metrics) : DogHealth.DogHealthBase
 {
     public override async Task<MedicalSummary> GetMedicalSummary(
         GetMedicalSummaryRequest request, ServerCallContext context)
@@ -17,7 +18,8 @@ public sealed class HealthGrpcService(ISender sender) : DogHealth.DogHealthBase
 
         try
         {
-            var record = await sender.Send(new GetMedicalRecordByDogIdQuery(id), context.CancellationToken);
+            var record = await metrics.ReadRecordAsync("read-summary",
+                () => sender.Send(new GetMedicalRecordByDogIdQuery(id), context.CancellationToken));
             var reply = new MedicalSummary();
             if (record.BloodType is { } bloodType)
                 reply.BloodType = bloodType;

@@ -1,3 +1,4 @@
+using AdoptionsService.API.Metrics;
 using AdoptionsService.Application.Services;
 using AdoptionsService.Domain.Exceptions;
 using DogShelter.Grpc.Adoptions;
@@ -7,7 +8,7 @@ using ApplicationMessage = DogShelter.Grpc.Adoptions.Application;
 
 namespace AdoptionsService.API.Grpc;
 
-public sealed class AdoptionsGrpcService(IApplicationService applications) : Adoptions.AdoptionsBase
+public sealed class AdoptionsGrpcService(IApplicationService applications, AdoptionMetrics metrics) : Adoptions.AdoptionsBase
 {
     public override async Task<ApplicationMessage> GetApplication(GetApplicationRequest request, ServerCallContext context)
     {
@@ -16,7 +17,8 @@ public sealed class AdoptionsGrpcService(IApplicationService applications) : Ado
 
         try
         {
-            var application = await applications.GetByIdAsync(id, context.CancellationToken);
+            var application = await metrics.MeasureAsync("read-card",
+                () => applications.GetByIdAsync(id, context.CancellationToken));
             var reply = new ApplicationMessage
             {
                 ApplicationId = application.Id.ToString(),

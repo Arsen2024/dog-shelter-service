@@ -17,7 +17,7 @@ public class ReferenceController(IReferenceService service) : ControllerBase
     public async Task<ActionResult<List<DogDto>>> GetDogs([FromQuery] string? status, CancellationToken ct) =>
         Ok(await service.GetDogsAsync(status, ct));
 
-    /// <summary>Імітація події DogUpdated із DogsService (у Лаб. 08 замінюється обробником повідомлень).</summary>
+    /// <summary>Імітація події DogUpdated із DogsService.</summary>
     [HttpPut("internal/dogs/{id:guid}")]
     public async Task<IActionResult> SyncDog(Guid id, [FromBody] SyncDogDto dto, CancellationToken ct)
     {

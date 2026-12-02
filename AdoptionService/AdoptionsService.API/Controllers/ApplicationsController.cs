@@ -1,4 +1,5 @@
 using AdoptionsService.Application.DTOs;
+using AdoptionsService.API.Metrics;
 using AdoptionsService.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Platform.ServiceDefaults;
@@ -8,7 +9,8 @@ namespace AdoptionsService.API.Controllers;
 [ApiController]
 [Route("api/applications")]
 public class ApplicationsController(
-    IApplicationService service, IWebHostEnvironment environment, ILogger<ApplicationsController> logger) : ControllerBase
+    IApplicationService service, AdoptionMetrics metrics, IWebHostEnvironment environment,
+    ILogger<ApplicationsController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<ApplicationListItemDto>>> GetAll([FromQuery] ApplicationListQuery query, CancellationToken ct) =>
@@ -20,7 +22,7 @@ public class ApplicationsController(
     {
         using var activity = BusinessTelemetry.Source.StartActivity("Read adoption application");
         activity?.SetTag("application.id", id.ToString());
-        var application = await service.GetByIdAsync(id, ct);
+        var application = await metrics.MeasureAsync("read-card", () => service.GetByIdAsync(id, ct));
         activity?.SetTag("application.status", application.Status);
         logger.LogInformation("Read application {ApplicationId} with status {Status}", id, application.Status);
         return Ok(application);
@@ -39,7 +41,8 @@ public class ApplicationsController(
     [HttpPost]
     public async Task<ActionResult<ApplicationDto>> Create([FromBody] CreateApplicationDto dto, CancellationToken ct)
     {
-        var created = await service.CreateAsync(dto, ct);
+        var created = await metrics.MeasureAsync("create", () => service.CreateAsync(dto, ct));
+        metrics.ApplicationCreated(created.Status);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
@@ -53,7 +56,8 @@ public class ApplicationsController(
     [HttpPost("{id:guid}/status")]
     public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeStatusDto dto, CancellationToken ct)
     {
-        await service.ChangeStatusAsync(id, dto, ct);
+        await metrics.MeasureAsync("change-status", () => service.ChangeStatusAsync(id, dto, ct));
+        metrics.StatusChanged(dto.NewStatus);
         return NoContent();
     }
 

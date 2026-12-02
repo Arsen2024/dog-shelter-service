@@ -1,6 +1,5 @@
 using HealthService.Application.Abstractions;
 using HealthService.Domain.Interfaces;
-using HealthService.Infrastructure.HealthChecks;
 using HealthService.Infrastructure.Mongo;
 using HealthService.Infrastructure.Queries;
 using HealthService.Infrastructure.Repositories;
@@ -37,7 +36,6 @@ public static class DependencyInjection
         services.AddScoped<IDataSeeder, VisitSeeder>();
 
         services.AddHostedService<MongoInitializationService>();
-        services.AddHealthChecks().AddCheck<MongoHealthCheck>("mongodb");
 
         return services;
     }

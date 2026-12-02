@@ -1,10 +1,12 @@
 using DogsService.API.Grpc;
+using DogsService.API.Metrics;
 using DogsService.API.Middleware;
 using DogsService.Application;
 using DogsService.Domain.Interfaces;
 using DogsService.Infrastructure.DbContext;
 using DogsService.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Platform.ServiceDefaults;
 using StackExchange.Redis;
 
@@ -12,16 +14,24 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 builder.Services.AddMetrics();
+builder.Services.AddSingleton<DogMetrics>();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
+builder.Services.AddGrpcHealthChecks(options => options.Services.Map("", check => check.Tags.Contains("database")));
+var healthChecks = builder.Services.AddHealthChecks();
 
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
-    builder.AddRedisDistributedCache("redis", configureOptions: options =>
+{
+    builder.AddRedisDistributedCache("redis", settings => settings.DisableHealthChecks = true, options =>
     {
         options.AsyncTimeout = 750;
         options.ConnectTimeout = 1000;
         options.ConnectRetry = 0;
         options.BacklogPolicy = BacklogPolicy.FailFast;
     });
+    healthChecks.AddRedis(services => services.GetRequiredService<IConnectionMultiplexer>(),
+        name: "redis", failureStatus: HealthStatus.Degraded,
+        tags: ["cache", "ready"], timeout: TimeSpan.FromSeconds(5));
+}
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -34,9 +44,11 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var connectionString = builder.Configuration.GetConnectionString("DogsDatabase")
     ?? throw new InvalidOperationException("Connection string 'DogsDatabase' is not configured.");
+healthChecks.AddSqlServer(connectionString, name: "dogs-sql",
+    tags: ["database", "ready"], timeout: TimeSpan.FromSeconds(5));
 
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
-builder.Services.AddApplication(connectionString);   // BLL + DAL (DbContext, репозиторії, Unit of Work)
+builder.Services.AddApplication(connectionString);
 
 var app = builder.Build();
 
@@ -69,9 +81,10 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/ping", () => "DogsService.Version3.0.0");
 
 if (app.Configuration.GetValue("Platform:UseHttpsRedirection", true))
-    app.UseHttpsRedirection();
+    app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/health"), branch => branch.UseHttpsRedirection());
 app.MapDefaultEndpoints();
 app.MapControllers();
 app.MapGrpcService<DogsGrpcService>();
+app.MapGrpcHealthChecksService().AllowAnonymous();
 
 app.Run();

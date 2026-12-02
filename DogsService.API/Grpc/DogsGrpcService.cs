@@ -1,4 +1,5 @@
 using DogShelter.Grpc.Dogs;
+using DogsService.API.Metrics;
 using DogsService.Application.DTOs;
 using DogsService.Application.Services;
 using DogsService.Domain.Exceptions;
@@ -6,7 +7,7 @@ using Grpc.Core;
 
 namespace DogsService.API.Grpc;
 
-public sealed class DogsGrpcService(IDogService dogs) : DogCatalog.DogCatalogBase
+public sealed class DogsGrpcService(IDogService dogs, DogMetrics metrics) : DogCatalog.DogCatalogBase
 {
     public override Task<Dog> GetDog(GetDogRequest request, ServerCallContext context) =>
         ReadAsync(ParseId(request.DogId), context.CancellationToken);
@@ -29,7 +30,7 @@ public sealed class DogsGrpcService(IDogService dogs) : DogCatalog.DogCatalogBas
     {
         try
         {
-            return ToMessage(await dogs.GetByIdAsync(id, cancellationToken));
+            return ToMessage(await metrics.ReadCardAsync(() => dogs.GetByIdAsync(id, cancellationToken)));
         }
         catch (EntityNotFoundException)
         {

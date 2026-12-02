@@ -1,4 +1,5 @@
 using DogsService.Application.DTOs;
+using DogsService.API.Metrics;
 using DogsService.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Platform.ServiceDefaults;
@@ -7,7 +8,7 @@ namespace DogsService.API.Controllers;
 
 [ApiController]
 [Route("api/dogs")]
-public class DogsController(IDogService service, ILogger<DogsController> logger) : ControllerBase
+public class DogsController(IDogService service, DogMetrics metrics, ILogger<DogsController> logger) : ControllerBase
 {
     /// <summary>
     /// Список собак: пагінація (page, pageSize), фільтри (breedId, kennelId, status, search),
@@ -23,7 +24,7 @@ public class DogsController(IDogService service, ILogger<DogsController> logger)
     {
         using var activity = BusinessTelemetry.Source.StartActivity("Read dog catalog card");
         activity?.SetTag("dog.id", id.ToString());
-        var dog = await service.GetByIdAsync(id, ct);
+        var dog = await metrics.ReadCardAsync(() => service.GetByIdAsync(id, ct));
         activity?.SetTag("dog.status", dog.Status);
         logger.LogInformation("Read catalog card for dog {DogId} with status {Status}", id, dog.Status);
         return Ok(dog);
@@ -32,19 +33,20 @@ public class DogsController(IDogService service, ILogger<DogsController> logger)
     [HttpPost]
     public async Task<ActionResult<DogDetailsDto>> Create([FromBody] CreateDogDto dto, CancellationToken ct)
     {
-        var created = await service.CreateAsync(dto, ct);
+        var created = await metrics.MeasureAsync("create", () => service.CreateAsync(dto, ct));
+        metrics.DogCreated();
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
-    /// <summary>Зміна ваги (аналог «зміни ціни»).</summary>
     [HttpPut("{id:guid}/weight")]
     public async Task<IActionResult> ChangeWeight(Guid id, [FromBody] ChangeWeightDto dto, CancellationToken ct)
     {
-        await service.ChangeWeightAsync(id, dto, ct);
+        await metrics.MeasureAsync("change-weight", () => service.ChangeWeightAsync(id, dto, ct));
+        metrics.WeightUpdated();
         return NoContent();
     }
 
-    /// <summary>Зміна статусу (недопустимий перехід → 409).</summary>
+    /// <summary>Зміна статусу (недопустимий перехід -> 409).</summary>
     [HttpPut("{id:guid}/status")]
     public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeStatusDto dto, CancellationToken ct)
     {
@@ -52,7 +54,7 @@ public class DogsController(IDogService service, ILogger<DogsController> logger)
         return NoContent();
     }
 
-    /// <summary>Розміщення у вольєрі (аналог «списання залишку»: переповнений вольєр → 409).</summary>
+    /// <summary>Розміщення у вольєрі (переповнений вольєр -> 409).</summary>
     [HttpPut("{id:guid}/kennel")]
     public async Task<IActionResult> AssignKennel(Guid id, [FromBody] AssignKennelDto dto, CancellationToken ct)
     {

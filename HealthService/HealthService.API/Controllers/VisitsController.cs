@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HealthService.API.Controllers;
 
-/// <summary>Контролер лише передає команди й запити в ISender; бізнес-логіки й доступу до БД тут немає.</summary>
+/// <summary>Контролер лише передає команди й запити в ISender.</summary>
 [ApiController]
 [Route("api/visits")]
 public class VisitsController(ISender sender) : ControllerBase

@@ -146,7 +146,8 @@ public sealed class DogCache
         }
         catch (Exception exception) when (exception is RedisException or TimeoutException or JsonException)
         {
-            _logger.LogWarning("Redis read failed for {CacheKey} with {ErrorType}", key, exception.GetType().Name);
+            _logger.LogWarning("Redis read failed for {CacheKey} with {ErrorType}. Loading from the database",
+                key, exception.GetType().Name);
             return null;
         }
     }

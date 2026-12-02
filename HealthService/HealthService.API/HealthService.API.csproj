@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" Version="2.76.0" />
+    <PackageReference Include="Grpc.AspNetCore.HealthChecks" Version="2.76.0" />
     <PackageReference Include="Google.Protobuf" Version="3.36.1" />
     <Protobuf Include="Protos/health.proto" GrpcServices="Server" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
