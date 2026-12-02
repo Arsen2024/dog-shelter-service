@@ -1,5 +1,62 @@
 # Dog Shelter Management System
 
+## Лаб. 07 — стійкість, метрики та health checks
+
+Запустіть Docker Desktop у режимі Linux-контейнерів. З кореня репозиторію виконайте `dotnet run --project Platform.AppHost`. Стек використовує .NET 10 SDK для AppHost і ASP.NET Core Runtime 8.0 для сервісів. У терміналі з'явиться посилання на Aspire Dashboard. Gateway доступний на [localhost:5000](http://localhost:5000).
+
+### Політики клієнтів агрегатора
+
+| Клієнт | gRPC-повтори | Початковий backoff | Таймаут HTTP-спроби / пайплайна / дедлайн RPC | Поріг відмов / мінімум викликів / вікно / пауза | Обґрунтування |
+|---|---:|---:|---|---|---|
+| `dogs-api` | 3 | 120 мс | 2 с / 10 с / 9 с | 25% / 3 / 10 с / 8 с | Каталог дає актуальний статус собаки. Більше спроб покривають короткі збої. Нижчий поріг раніше відкриває circuit при систематичних відмовах. |
+| `adoptions-api` | 2 | 150 мс | 1,5 с / 7 с / 6 с | 40% / 4 / 10 с / 7 с | Заявка потрібна для побудови картки. Дві повторні спроби допомагають пережити короткий збій у межах дедлайну. |
+| `health-api` | 1 | 100 мс | 0,75 с / 3 с / 2 с | 60% / 4 / 8 с / 6 с | Медичні дані доповнюють картку. Короткий дедлайн дозволяє швидко повернути доступні дані з `warnings`. |
+
+Кожен клієнт фабрики отримує один HTTP-пайплайн. Повтори HTTP використовують експоненційний backoff із jitter і вимкнені для небезпечних методів. gRPC-канал повторює лише перелічені RPC читання зі статусом `Unavailable`. Лічильник викликів для gRPC circuit breaker враховує фінальні результати RPC після повторів. Після паузи перший виклик перевіряє відновлення залежності.
+
+### Probes і кеш
+
+| Endpoint | Що перевіряє | HTTP-код |
+|---|---|---|
+| `/health/live` | Процес, тег `live` | 200 |
+| `/health/ready` | Залежності з тегом `ready`, JSON з деталями | 200 для `Healthy` та `Degraded`, 503 для `Unhealthy` |
+| `/health` | Псевдонім readiness для AppHost у Development | 200 або 503 |
+
+SQL Server виконує `SELECT 1`, MongoDB виконує `ping` чинним клієнтом HealthService. В Aggregator кожен gRPC health check має дедлайн 2 с. Redis має статус `Degraded` при відмові. На промаху L1 DogsService читає SQL Server, а агрегатор збирає картку через gRPC. Попередження про збій кешу містять `CorrelationId`.
+
+### Перевірка через Aspire Dashboard
+
+1. У **Resources** дочекайтеся статусу **Running**. Для сервісних probes відкрийте **Actions → View details** і скопіюйте адресу з рядка endpoint `http`. Для Gateway скористайтеся портом 5000.
+2. Створіть тестову заявку через Gateway. У **Metrics** виберіть `adoptions-api`, `AdoptionsService.Api` і `adoptions.created`. Тег `application.status=Submitted` відображає створення. Метрики `*.operation.duration` фіксують успіх, помилку й скасування. `*.operations.inflight` показує поточну кількість бізнес-операцій у роботі.
+
+   ```powershell
+   $gateway = 'http://localhost:5000'
+   $dogId = 'd0000000-0000-0000-0000-000000000001'
+   $body = @{
+       adopterId = 'b0000000-0000-0000-0000-000000000002'
+       dogId = $dogId
+   } | ConvertTo-Json
+   $application = Invoke-RestMethod "$gateway/api/applications" -Method Post -ContentType 'application/json' -Body $body
+   $cardUrl = "$gateway/api/aggregator/applications/$($application.id)/full"
+   ```
+
+3. Зупиніть `health-api` у **Resources**. Виконайте серію запитів до нової заявки. Якщо картку вже прогріто, дочекайтеся її TTL 45 с. Кожна часткова відповідь містить доступні дані та `warnings` від HealthService.
+
+   ```powershell
+   1..7 | ForEach-Object {
+       $watch = [Diagnostics.Stopwatch]::StartNew()
+       $card = Invoke-RestMethod $cardUrl -Headers @{ 'X-Correlation-Id' = "lab07-health-$_" }
+       [pscustomobject]@{ Attempt = $_; ElapsedMs = $watch.ElapsedMilliseconds; Warnings = $card.warnings }
+   }
+   curl.exe -i -H 'X-Correlation-Id: lab07-http-ready' "$gateway/health/ready"
+   ```
+
+   У **Structured logs** знайдіть `OnRetry` і `OnCircuitOpened`, а в **Traces** відкрийте пов'язаний trace за `CorrelationId`. У **Metrics** виберіть метр `Polly`, метрику `resilience.polly.strategy.events` і фільтри `event.name` та `pipeline.name`. Для Gateway `OnRetry` виникає під час HTTP-перевірки агрегатора. Порівняйте `resilience.polly.pipeline.duration` і `resilience.polly.strategy.attempt.duration`. Перша охоплює весь пайплайн, друга показує тривалість окремих спроб. Після запуску HealthService дочекайтеся наступного виклику й перевірте `OnCircuitClosed`.
+4. Зупиніть `redis`. Відкрийте `/health/ready` на REST-порті `dogs-api`. Очікуйте 200 і `Degraded` для Redis. Виконайте GET до картки, якої немає в L1, або зачекайте щонайменше 20 с після останнього читання картки. Перевірте 200, попередження Redis і SQL-span у трасі. Запустіть `redis`.
+5. Зупиніть `sql-server`. Перевірте на REST-порті `dogs-api`, що `/health/live` повертає 200, а `/health/ready` повертає 503 з `dogs-sql: Unhealthy`. Запустіть `sql-server` і дочекайтеся відновлення readiness.
+
+[Результати перевірки та скріни Aspire Dashboard](docs/lab-07/verification.md)
+
 ## Лаб. 06 — gRPC і дворівневе кешування
 
 Для платформи потрібні .NET 10 SDK, ASP.NET Core Runtime 8.0 та Docker Desktop у режимі Linux-контейнерів. Після запуску Docker Desktop виконайте цю команду з кореня репозиторію.
