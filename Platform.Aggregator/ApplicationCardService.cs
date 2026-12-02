@@ -11,10 +11,8 @@ namespace Platform.Aggregator;
 
 internal sealed class ApplicationCardService(
     Adoptions.AdoptionsClient adoptions, DogCatalog.DogCatalogClient dogs, DogHealth.DogHealthClient health,
-    ApplicationCardCache cache, ILogger<ApplicationCardService> logger)
+    ApplicationCardCache cache, UpstreamResilience resilience, ILogger<ApplicationCardService> logger)
 {
-    private static readonly TimeSpan RpcTimeout = TimeSpan.FromSeconds(3);
-
     public async Task<(ApplicationCard? Card, UpstreamWarning? Warning)> GetAsync(
         Guid applicationId, CancellationToken cancellationToken)
     {
@@ -28,7 +26,7 @@ internal sealed class ApplicationCardService(
             return (cached, null);
         }
 
-        var adoption = await FetchAsync("adoptions-api", applicationId, null,
+        var adoption = await FetchAsync(UpstreamPolicy.Adoptions, applicationId, null,
             (deadline, token) => adoptions.GetApplicationAsync(
                 new GetApplicationRequest { ApplicationId = applicationId.ToString() },
                 deadline: deadline, cancellationToken: token), cancellationToken);
@@ -56,10 +54,10 @@ internal sealed class ApplicationCardService(
         Guid applicationId, DogAtSubmission dog, CancellationToken cancellationToken)
     {
         var dogId = Guid.Parse(dog.DogId);
-        var catalogTask = FetchAsync("dogs-api", applicationId, dogId,
+        var catalogTask = FetchAsync(UpstreamPolicy.Dogs, applicationId, dogId,
             (deadline, token) => dogs.GetDogAsync(new GetDogRequest { DogId = dog.DogId },
                 deadline: deadline, cancellationToken: token), cancellationToken);
-        var healthTask = FetchAsync("health-api", applicationId, dogId,
+        var healthTask = FetchAsync(UpstreamPolicy.Health, applicationId, dogId,
             (deadline, token) => health.GetMedicalSummaryAsync(new GetMedicalSummaryRequest { DogId = dog.DogId },
                 deadline: deadline, cancellationToken: token), cancellationToken);
 
@@ -81,15 +79,15 @@ internal sealed class ApplicationCardService(
     }
 
     private async Task<(T? Data, UpstreamWarning? Warning)> FetchAsync<T>(
-        string service, Guid applicationId, Guid? dogId,
+        UpstreamPolicy policy, Guid applicationId, Guid? dogId,
         Func<DateTime, CancellationToken, AsyncUnaryCall<T>> fetch, CancellationToken cancellationToken) where T : class
     {
+        var service = policy.Name;
         var started = Stopwatch.GetTimestamp();
         var outcome = "cancelled";
         try
         {
-            using var call = fetch(DateTime.UtcNow + RpcTimeout, cancellationToken);
-            var data = await call.ResponseAsync;
+            var data = await resilience.CallAsync(policy, fetch, cancellationToken);
             outcome = "ok";
             return (data, null);
         }

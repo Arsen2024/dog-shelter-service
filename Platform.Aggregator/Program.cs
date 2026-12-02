@@ -2,6 +2,10 @@ using System.Text.Json.Serialization;
 using DogShelter.Grpc.Adoptions;
 using DogShelter.Grpc.Dogs;
 using DogShelter.Grpc.Health;
+using Grpc.Health.V1;
+using Grpc.Net.ClientFactory;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Http.Resilience;
 using Platform.Aggregator;
 using Platform.ServiceDefaults;
 using StackExchange.Redis;
@@ -12,21 +16,35 @@ builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
 
-builder.Services.AddGrpcClient<Adoptions.AdoptionsClient>(client =>
-    client.Address = new Uri("http://_grpc.adoptions-api"));
-builder.Services.AddGrpcClient<DogCatalog.DogCatalogClient>(client =>
-    client.Address = new Uri("http://_grpc.dogs-api"));
-builder.Services.AddGrpcClient<DogHealth.DogHealthClient>(client =>
-    client.Address = new Uri("http://_grpc.health-api"));
+builder.Services.AddSingleton<UpstreamResilience>();
+builder.Services.AddTransient<GrpcTransportHandler>();
+AddUpstream<Adoptions.AdoptionsClient>(UpstreamPolicy.Adoptions);
+AddUpstream<DogCatalog.DogCatalogClient>(UpstreamPolicy.Dogs);
+AddUpstream<DogHealth.DogHealthClient>(UpstreamPolicy.Health);
+
+var healthChecks = builder.Services.AddHealthChecks();
+foreach (var upstream in UpstreamPolicy.All)
+{
+    var name = $"{upstream.Name}-grpc";
+    builder.Services.AddGrpcClient<Health.HealthClient>(name, options => options.Address = upstream.Address);
+    healthChecks.Add(new HealthCheckRegistration(name,
+        services => new GrpcDependencyHealthCheck(services.GetRequiredService<GrpcClientFactory>(), name),
+        HealthStatus.Unhealthy, ["grpc", "ready"], TimeSpan.FromSeconds(3)));
+}
 
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
-    builder.AddRedisDistributedCache("redis", configureOptions: options =>
+{
+    builder.AddRedisDistributedCache("redis", settings => settings.DisableHealthChecks = true, options =>
     {
         options.AsyncTimeout = 750;
         options.ConnectTimeout = 1000;
         options.ConnectRetry = 0;
         options.BacklogPolicy = BacklogPolicy.FailFast;
     });
+    healthChecks.AddRedis(services => services.GetRequiredService<IConnectionMultiplexer>(),
+        name: "redis", failureStatus: HealthStatus.Degraded,
+        tags: ["cache", "ready"], timeout: TimeSpan.FromSeconds(5));
+}
 
 builder.Services.AddSingleton<ApplicationCardCache>();
 builder.Services.AddScoped<ApplicationCardService>();
@@ -51,3 +69,14 @@ app.MapGet("/api/aggregator/applications/{id:guid}/full", async (
 });
 
 app.Run();
+
+void AddUpstream<TClient>(UpstreamPolicy policy) where TClient : class
+{
+    var client = builder.Services.AddGrpcClient<TClient>(policy.Name, options => options.Address = policy.Address);
+#pragma warning disable EXTEXP0001 // Replace the default pipeline on this client only.
+    client.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+    client.AddHttpMessageHandler<GrpcTransportHandler>();
+    client.AddStandardResilienceHandler(policy.ConfigureHttp);
+    client.ConfigureChannel(options => options.ServiceConfig = policy.CreateGrpcConfig());
+}

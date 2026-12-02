@@ -24,7 +24,7 @@ internal sealed class ApplicationCardCache(ILogger<ApplicationCardCache> logger,
         }
         catch (Exception exception) when (exception is RedisException or TimeoutException or JsonException)
         {
-            logger.LogWarning("Application card cache read failed for {ApplicationId} with {ErrorType}",
+            logger.LogWarning("Application card cache read failed for {ApplicationId} with {ErrorType}. Loading over gRPC",
                 applicationId, exception.GetType().Name);
             return null;
         }
