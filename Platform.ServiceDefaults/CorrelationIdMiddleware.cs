@@ -24,7 +24,7 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next, ILogger<Correl
         Activity.Current?.SetTag("correlation.id", correlationId);
 
         using var scope = LogContext.PushProperty("CorrelationId", correlationId);
-        if (context.Request.Path is { Value: "/health" or "/alive" })
+        if (context.Request.Path is { Value: "/health" or "/health/live" or "/alive" })
         {
             await next(context);
             return;

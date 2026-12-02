@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -12,6 +11,7 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using Polly;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
@@ -35,7 +35,7 @@ public static class Extensions
         var telemetry = builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithMetrics(metrics => metrics
-                .AddMeter("DogShelter.Cache")
+                .AddMeter("DogShelter.Cache", "DogsService.Api", "AdoptionsService.Api", "HealthService.Api", "Polly")
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation())
@@ -45,7 +45,7 @@ public static class Extensions
                     tracing.SetSampler(new AlwaysOnSampler());
 
                 tracing.AddAspNetCoreInstrumentation(options => options.Filter =
-                        context => context.Request.Path is not { Value: "/health" or "/alive" })
+                        context => context.Request.Path is not { Value: "/health" or "/health/live" or "/alive" })
                     .AddHttpClientInstrumentation()
                     .AddGrpcClientInstrumentation()
                     .AddSqlClientInstrumentation()
@@ -82,7 +82,7 @@ public static class Extensions
         builder.Services.AddServiceDiscovery();
         builder.Services.ConfigureHttpClientDefaults(client =>
         {
-            client.ConfigureHttpClient(http => http.Timeout = TimeSpan.FromSeconds(8));
+            client.ConfigureHttpClient(http => http.Timeout = Timeout.InfiniteTimeSpan);
             client.AddHttpMessageHandler<CorrelationIdHandler>();
             client.AddStandardResilienceHandler(options =>
             {
@@ -90,6 +90,8 @@ public static class Extensions
                 options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(6);
                 options.Retry.MaxRetryAttempts = 1;
                 options.Retry.Delay = TimeSpan.FromMilliseconds(200);
+                options.Retry.BackoffType = DelayBackoffType.Exponential;
+                options.Retry.UseJitter = true;
                 options.Retry.DisableForUnsafeHttpMethods();
             });
             client.AddServiceDiscovery();
@@ -104,12 +106,35 @@ public static class Extensions
         return app;
     }
 
-    public static void MapDefaultEndpoints(this IEndpointRouteBuilder endpoints)
+    public static void MapDefaultEndpoints(this WebApplication app)
     {
-        endpoints.MapHealthChecks("/health").AllowAnonymous();
-        endpoints.MapHealthChecks("/alive", new HealthCheckOptions
+        var live = new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("live")
-        }).AllowAnonymous();
+        };
+        app.MapHealthChecks("/health/live", live).AllowAnonymous();
+        app.MapHealthChecks("/alive", live).AllowAnonymous();
+
+        var ready = new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("ready"),
+            ResponseWriter = WriteReadinessAsync
+        };
+        app.MapHealthChecks("/health/ready", ready).AllowAnonymous();
+        if (app.Environment.IsDevelopment())
+            app.MapHealthChecks("/health", ready).AllowAnonymous();
     }
+
+    private static Task WriteReadinessAsync(HttpContext context, HealthReport report) =>
+        context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            durationMs = report.TotalDuration.TotalMilliseconds,
+            checks = report.Entries.ToDictionary(entry => entry.Key, entry => new
+            {
+                status = entry.Value.Status.ToString(),
+                durationMs = entry.Value.Duration.TotalMilliseconds,
+                tags = entry.Value.Tags
+            })
+        }, context.RequestAborted);
 }
