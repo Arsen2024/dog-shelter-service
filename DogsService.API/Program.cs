@@ -1,12 +1,15 @@
 using DogsService.API.Grpc;
+using DogsService.API.IntegrationEvents;
 using DogsService.API.Metrics;
 using DogsService.API.Middleware;
 using DogsService.Application;
+using DogsService.Application.Services;
 using DogsService.Domain.Interfaces;
 using DogsService.Infrastructure.DbContext;
 using DogsService.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Platform.EventBus;
 using Platform.ServiceDefaults;
 using StackExchange.Redis;
 
@@ -18,6 +21,14 @@ builder.Services.AddSingleton<DogMetrics>();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
 builder.Services.AddGrpcHealthChecks(options => options.Services.Map("", check => check.Tags.Contains("database")));
 var healthChecks = builder.Services.AddHealthChecks();
+
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("messaging")))
+{
+    builder.AddRabbitMQClient("messaging", settings => settings.DisableTracing = true);
+    builder.Services.AddSingleton<IEventPublisher, RabbitEventPublisher>();
+    builder.Services.AddScoped<IDogCatalogOutbox, DogCatalogOutbox>();
+    builder.Services.AddHostedService<CatalogOutboxDispatcher>();
+}
 
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("redis")))
 {

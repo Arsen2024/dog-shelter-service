@@ -46,6 +46,13 @@ public class DogsController(IDogService service, DogMetrics metrics, ILogger<Dog
         return NoContent();
     }
 
+    [HttpPut("{id:guid}/name")]
+    public async Task<IActionResult> Rename(Guid id, [FromBody] RenameDogDto dto, CancellationToken ct)
+    {
+        await metrics.MeasureAsync("rename", () => service.RenameAsync(id, dto, ct));
+        return NoContent();
+    }
+
     /// <summary>Зміна статусу (недопустимий перехід -> 409).</summary>
     [HttpPut("{id:guid}/status")]
     public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeStatusDto dto, CancellationToken ct)
