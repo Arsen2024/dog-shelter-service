@@ -50,13 +50,12 @@ public static class Extensions
                     .AddGrpcClientInstrumentation()
                     .AddSqlClientInstrumentation()
                     .AddSource("MongoDB.Driver.Core.Extensions.DiagnosticSources")
-                    .AddSource(BusinessTelemetry.Source.Name, "DogShelter.Cache", "Yarp.ReverseProxy");
+                    .AddSource(BusinessTelemetry.Source.Name, "DogShelter.Cache", "Yarp.ReverseProxy", "Platform.Messaging");
             });
 
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
         {
             telemetry.UseOtlpExporter();
-            // Do not emit HTTP client or retry logs while exporting telemetry.
             foreach (var exporter in new[] { "OtlpLogExporter", "OtlpTraceExporter", "OtlpMetricExporter" })
                 builder.Services.AddHttpClient(exporter)
                     .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
