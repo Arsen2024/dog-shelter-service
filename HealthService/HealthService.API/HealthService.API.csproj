@@ -16,5 +16,6 @@
     <ProjectReference Include="..\HealthService.Application\HealthService.Application.csproj" />
     <ProjectReference Include="..\HealthService.Infrastructure\HealthService.Infrastructure.csproj" />
     <ProjectReference Include="../../Platform.ServiceDefaults/Platform.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../Platform.EventBus/Platform.EventBus.csproj" />
   </ItemGroup>
 </Project>

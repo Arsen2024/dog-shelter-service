@@ -6,8 +6,8 @@ namespace HealthService.Infrastructure.Mongo;
 
 /// <summary>
 /// Перетворює MongoDB-специфічні винятки на винятки шарів Application/Domain, щоб WebApi не залежав від драйвера:
-///   MongoWriteException / MongoBulkWriteException з DuplicateKey → ConflictException (409);
-///   MongoConnectionException, TimeoutException (вибір сервера) → ServiceUnavailableException (503).
+///   MongoWriteException / MongoBulkWriteException з DuplicateKey -> ConflictException (409);
+///   MongoConnectionException, TimeoutException (вибір сервера) -> ServiceUnavailableException (503).
 /// </summary>
 public static class MongoGuard
 {

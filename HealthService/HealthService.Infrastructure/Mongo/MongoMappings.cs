@@ -12,7 +12,7 @@ namespace HealthService.Infrastructure.Mongo;
 /// <summary>
 /// BSON-мапінг налаштовується один раз під час старту — у домені BSON-атрибутів немає.
 /// Сутності: BsonClassMap з явними назвами елементів (camelCase) і приватними полями колекцій (MapField).
-/// Незмінні Value Objects: серіалізатори створюють їх через конструктор (див. ValueObjectSerializers.cs).
+/// Незмінні Value Objects: серіалізатори створюють їх через конструктор.
 /// </summary>
 public static class MongoMappings
 {
@@ -67,6 +67,7 @@ public static class MongoMappings
             cm.MapMember(x => x.CreatedAt).SetElementName("createdAt");
             cm.MapMember(x => x.UpdatedAt).SetElementName("updatedAt").SetIgnoreIfNull(true);
             cm.MapMember(x => x.Version).SetElementName("version");
+            cm.MapMember(x => x.CatalogVersion).SetElementName("catalogVersion").SetIgnoreIfDefault(true);
         });
 
         BsonClassMap.RegisterClassMap<MedicalRecord>(cm =>

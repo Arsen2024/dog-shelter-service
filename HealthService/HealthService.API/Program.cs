@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using HealthService.API.Grpc;
 using HealthService.API.HealthChecks;
+using HealthService.API.IntegrationEvents;
 using HealthService.API.Metrics;
 using HealthService.API.Middleware;
 using HealthService.Application;
@@ -10,6 +11,7 @@ using HealthService.Infrastructure.Mongo;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Extensions.DiagnosticSources;
+using Platform.EventBus;
 using Platform.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +19,12 @@ builder.AddServiceDefaults();
 builder.Services.AddSingleton<MedicalMetrics>();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcRequestInterceptor>());
 builder.Services.AddGrpcHealthChecks(options => options.Services.Map("", check => check.Tags.Contains("database")));
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("messaging")))
+{
+    builder.AddRabbitMQClient("messaging", settings => settings.DisableTracing = true);
+    builder.Services.AddScoped<ICatalogEventHandler, HealthCatalogHandler>();
+    builder.Services.AddHostedService<HealthCatalogConsumer>();
+}
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));

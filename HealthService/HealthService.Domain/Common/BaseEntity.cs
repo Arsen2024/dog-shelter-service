@@ -26,6 +26,7 @@ public abstract class BaseEntity
 
     /// <summary>Версія документа: оновлення застосовується лише до документа з очікуваною версією.</summary>
     public long Version { get; protected set; }
+    public long CatalogVersion { get; private set; }
 
     protected void Touch() => UpdatedAt = DateTime.UtcNow;
 
