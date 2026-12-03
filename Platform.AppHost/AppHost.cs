@@ -21,9 +21,21 @@ var adoptionsSetup = string.Join(Environment.NewLine,
         .Select(file => File.ReadAllText(Path.Combine(sqlScripts, file))));
 var adoptionsDb = sql.AddDatabase("AdoptionsDb").WithCreationScript(adoptionsSetup);
 
-var mongo = builder.AddMongoDB("mongo").WithImageTag("7").WithDataVolume();
+#pragma warning disable ASPIREMONGODB001
+var mongo = builder.AddMongoDB("mongo").WithImageTag("7").WithDataVolume().WithReplicaSet();
+#pragma warning restore ASPIREMONGODB001
 var healthDb = mongo.AddDatabase("HealthDb");
 var redis = builder.AddRedis("redis").WithDataVolume();
+var messagingPassword = builder.AddParameter("messaging-password", new GenerateParameterDefault
+{
+    MinLength = 24,
+    MinLower = 1,
+    MinUpper = 1,
+    MinNumeric = 1
+}, secret: true, persist: true);
+var messaging = builder.AddRabbitMQ("messaging", password: messagingPassword)
+    .WithDataVolume()
+    .WithManagementPlugin(port: 15672);
 
 var dogs = builder.AddProject<Projects.DogsService_API>("dogs-api", options => options.ExcludeLaunchProfile = true)
     .WithRestAndGrpcEndpoints()
@@ -31,6 +43,7 @@ var dogs = builder.AddProject<Projects.DogsService_API>("dogs-api", options => o
     .WithReference(dogsDb)
     .WaitFor(dogsDb)
     .WithReference(redis).WaitFor(redis)
+    .WithReference(messaging).WaitFor(messaging)
     .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var adoptions = builder.AddProject<Projects.AdoptionsService_API>("adoptions-api", options => options.ExcludeLaunchProfile = true)
@@ -38,6 +51,7 @@ var adoptions = builder.AddProject<Projects.AdoptionsService_API>("adoptions-api
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(adoptionsDb)
     .WaitFor(adoptionsDb)
+    .WithReference(messaging).WaitFor(messaging)
     .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var health = builder.AddProject<Projects.HealthService_API>("health-api", options => options.ExcludeLaunchProfile = true)
@@ -45,6 +59,7 @@ var health = builder.AddProject<Projects.HealthService_API>("health-api", option
     .WithEnvironment("Platform__UseHttpsRedirection", "false")
     .WithReference(healthDb)
     .WaitFor(healthDb)
+    .WithReference(messaging).WaitFor(messaging)
     .WithHttpHealthCheck(readinessPath, endpointName: "http");
 
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator", options => options.ExcludeLaunchProfile = true)
