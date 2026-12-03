@@ -1,5 +1,47 @@
 # Dog Shelter Management System
 
+## Лаб. 08 — події каталогу через RabbitMQ
+
+Запустіть Docker Desktop. З кореня репозиторію виконайте `dotnet run --project Platform.AppHost`. Для AppHost потрібен .NET 10 SDK, для сервісів — ASP.NET Core Runtime 8.0. AppHost піднімає RabbitMQ з постійним томом і MongoDB як одновузловий replica set. Міграція EF Core створює `DogsDb.dbo.CatalogOutbox`, а старт AdoptionsService застосовує SQL-міграцію для `Dogs.WeightKg`, `Dogs.CatalogVersion` і `ProcessedEvents`.
+
+### Події й копії даних
+
+| Подія DogsService | Routing key | AdoptionsService | HealthService |
+|---|---|---|---|
+| `DogRegistered` | `dog.registered` | Створює локальний рядок собаки | |
+| `DogWeightChanged` | `dog.weight_changed` | Оновлює поточну вагу | |
+| `DogStatusChanged` | `dog.status_changed` | Оновлює поточний статус | |
+| `DogRenamed` | `dog.renamed` | Оновлює поточне ім'я | Оновлює `dogName` у медичних картках, щепленнях і візитах |
+
+Кожна версія події містить повний стан довідника для Adoptions. `ApplicationDogs.DogName` і `veterinaryVisits.dogSnapshot` зберігають історичні значення. Вага в Adoptions для наявних собак заповнюється після першої події для відповідної собаки.
+
+DogsService записує подію в outbox разом зі зміною собаки в одній транзакції EF Core. Фоновий відправник публікує в `catalog-events` і видаляє рядок після підтвердження RabbitMQ. Коли брокер недоступний, подія чекає в SQL Server. Якщо процес перервався після підтвердження, можливе повторне надсилання з тим самим EventId.
+
+Кожен споживач має durable-чергу з підпискою `dog.*`. Adoptions зберігає EventId і оновлює довідник в одній транзакції Unit of Work. Health застосовує перейменування і записує EventId в одній транзакції MongoDB. `catalogVersion` у копіях захищає від запізнілих подій. Тимчасовий збій допускає до трьох повторів у черзі відповідного сервісу. Некоректні повідомлення та вичерпані повтори потрапляють через `catalog-events.dlx` у `adoptions.catalog-sync.dlq` або `health.catalog-sync.dlq`.
+
+### Демонстрація
+
+1. Відкрийте [RabbitMQ Management](http://localhost:15672) під користувачем `guest`. Локальний пароль згенеровано в **Aspire Dashboard → Resources → Parameters → messaging-password**. У **Exchanges** видно `catalog-events` і `catalog-events.dlx`. У **Queues and Streams** видно дві черги споживання та дві DLQ.
+2. Зупиніть `adoptions-api` у **Resources**. Виконайте зміни ваги й назви через Gateway. Приклад використовує собаку з початкових даних.
+
+   ```powershell
+   $gateway = 'http://localhost:5000'
+   $dogId = 'd0000000-0000-0000-0000-000000000001'
+   $url = "$gateway/api/dogs/$dogId"
+   $before = Invoke-RestMethod $url
+   $newWeight = [decimal]$before.weight + 0.25
+   $newName = 'Rex Lab 08 ' + (Get-Date -Format 'HHmmss')
+   $correlation = 'lab08-rename-' + (Get-Date -Format 'HHmmss')
+   Invoke-RestMethod "$url/weight" -Method Put -ContentType 'application/json' -Body (@{weight=$newWeight} | ConvertTo-Json)
+   Invoke-RestMethod "$url/name" -Method Put -ContentType 'application/json' -Headers @{'X-Correlation-Id'=$correlation} -Body (@{name=$newName} | ConvertTo-Json)
+   ```
+
+3. У `adoptions.catalog-sync` натисніть **Get messages** із поверненням у чергу. Звірте `message_id` з `eventId` у JSON, заголовки `x-correlation-id` та `traceparent`. Скопіюйте тіло і властивості `DogRenamed` та опублікуйте його повторно в `catalog-events` з ключем `dog.renamed`. Збережіть той самий `message_id`, тип, `content_type=application/json` і заголовки.
+4. Запустіть `adoptions-api`. На його REST endpoint `http` у **Actions → View details** виконайте `GET /api/dogs`. Перевірте нові ім’я та вагу, а в SQL — один рядок у `dbo.ProcessedEvents` для EventId дубліката. У Gateway запити `GET /api/medical-records/by-dog/{id}`, `GET /api/vaccinations/by-dog/{id}` і `GET /api/visits/by-dog/{id}` покажуть нове ім’я. Запис у `ApplicationDogs` збереже ім’я на момент подання.
+5. У **Structured logs** Aspire знайдіть перейменування за значенням `$correlation` і відкрийте trace. У ньому видно HTTP PUT, `Publish DogRenamed`, `Consume DogRenamed` в обох сервісах та SQL і MongoDB spans.
+6. Для перевірки DLQ опублікуйте в `catalog-events` повідомлення з ключем `dog.renamed`, типом `DogRenamed`, `content_type=application/json` і тілом `{not-json`. У кожній DLQ отримайте повідомлення з поверненням у чергу. Заголовок `x-death` покаже `reason=rejected`.
+7. Після демонстрації поверніть ім’я і вагу з `$before` через ті самі PUT-запити.
+
 ## Лаб. 07 — стійкість, метрики та health checks
 
 Запустіть Docker Desktop у режимі Linux-контейнерів. З кореня репозиторію виконайте `dotnet run --project Platform.AppHost`. Стек використовує .NET 10 SDK для AppHost і ASP.NET Core Runtime 8.0 для сервісів. У терміналі з'явиться посилання на Aspire Dashboard. Gateway доступний на [localhost:5000](http://localhost:5000).
@@ -216,16 +258,16 @@ docker-compose.yml                   MongoDB у Docker для окремого �
 | Поле | Де зберігається | Джерело (власник) | Політика узгодженості |
 |---|---|---|---|
 | `ApplicationDogs.DogName` | AdoptionsDb | `DogsDb.Dogs.Name` | **знімок** на момент подання заявки, не оновлюється |
-| `Dogs.Name`, `Dogs.Status` (локальна копія) | AdoptionsDb | `DogsDb.Dogs` | **копія для читання**, оновлюється подіями `DogUpdated` від DogsService (eventual consistency, Лаб. 08) |
+| `Dogs.Name`, `Dogs.Status`, `Dogs.WeightKg` (локальна копія) | AdoptionsDb | `DogsDb.Dogs` | **копія для читання**, оновлюється подіями каталогу від DogsService (eventual consistency, Лаб. 08) |
 | `Dogs.Id` (локальна копія) | AdoptionsDb | `DogsDb.Dogs.Id` | той самий Id, без FK на DogsDb |
-| `medicalRecords.dogName`, `vaccinations.dogName`, `veterinaryVisits.dogName` | HealthDb | `DogsDb.Dogs.Name` | **копія для читання**, оновлюється подіями `DogUpdated` |
+| `medicalRecords.dogName`, `vaccinations.dogName`, `veterinaryVisits.dogName` | HealthDb | `DogsDb.Dogs.Name` | **копія для читання**, оновлюється подіями `DogRenamed` |
 | `veterinaryVisits.dogSnapshot.{name, breed, weightKg}` | HealthDb | `DogsDb.Dogs` / `Breeds` | **знімок** на момент візиту, не оновлюється |
 | `medicalRecordId` у vaccinations / visits | HealthDb | `HealthDb.medicalRecords` | внутрішнє reference в межах БД, цілісність перевіряє застосунок |
 | `DogsDb.Dogs.Status` (`Reserved`, `Adopted`) | DogsDb | **DogsDb** (власник) | змінюється DogsService за подіями `ApplicationApproved` / `AgreementSigned` від Adoptions; Adoptions у цю БД не пише (немає dual write) |
 | `DogsDb.Dogs.Status` (`UnderTreatment`) | DogsDb | **DogsDb** (власник) | змінюється DogsService за подією від HealthService |
 
-Поки брокера повідомлень немає, події імітують внутрішні endpoint-и:
-`PUT /api/internal/dogs/{id}` (Adoptions) і `PUT /api/internal/dogs/{dogId}/name` (Health).
+У локальному запуску без брокера попередні демонстрації використовують внутрішні endpoint-и
+`PUT /api/internal/dogs/{id}` (Adoptions) і `PUT /api/internal/dogs/{dogId}/name` (Health). У платформі з RabbitMQ оновлення надходять через черги.
 
 ## 5. Вибір ключів
 
