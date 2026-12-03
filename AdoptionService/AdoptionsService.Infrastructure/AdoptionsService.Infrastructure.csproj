@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AdoptionsService.Domain\AdoptionsService.Domain.csproj" />
+    <EmbeddedResource Include="Migrations/008_CatalogSync.sql" LogicalName="Migrations.008_CatalogSync.sql" />
   </ItemGroup>
 </Project>

@@ -29,7 +29,7 @@ public class AdoptionApplicationEntity
     public bool IsDeleted { get; set; }
     public byte[] RowVersion { get; set; } = [];
 
-    /// <summary>Заповнюється multi-mapping запитом (заявка + собаки одним SELECT).</summary>
+    
     public List<ApplicationDogEntity> Dogs { get; set; } = [];
 }
 
@@ -37,7 +37,6 @@ public class ApplicationDogEntity
 {
     public Guid ApplicationId { get; set; }
     public Guid DogId { get; set; }
-    /// <summary>Знімок імені на момент подання заявки — не оновлюється.</summary>
     public string DogName { get; set; } = string.Empty;
     public int Priority { get; set; }
     public DateTime AddedAt { get; set; }
@@ -84,11 +83,12 @@ public class ApplicationRequirementEntity
     public string? Notes { get; set; }
 }
 
-/// <summary>Локальна копія довідника собак з DogsService (власник даних — Каталог).</summary>
+/// <summary>Локальна копія довідника собак з DogsService</summary>
 public class DogEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public decimal? WeightKg { get; set; }
     public DateTime SyncedAt { get; set; }
 }

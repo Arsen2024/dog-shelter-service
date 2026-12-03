@@ -6,7 +6,7 @@ namespace AdoptionsService.API.Controllers;
 
 [ApiController]
 [Route("api")]
-public class ReferenceController(IReferenceService service) : ControllerBase
+public class ReferenceController(IReferenceService service, IConfiguration configuration) : ControllerBase
 {
     [HttpGet("requirements")]
     public async Task<ActionResult<List<RequirementDto>>> GetRequirements(CancellationToken ct) =>
@@ -21,6 +21,8 @@ public class ReferenceController(IReferenceService service) : ControllerBase
     [HttpPut("internal/dogs/{id:guid}")]
     public async Task<IActionResult> SyncDog(Guid id, [FromBody] SyncDogDto dto, CancellationToken ct)
     {
+        if (!string.IsNullOrWhiteSpace(configuration.GetConnectionString("messaging")))
+            return NotFound();
         await service.SyncDogAsync(id, dto, ct);
         return NoContent();
     }

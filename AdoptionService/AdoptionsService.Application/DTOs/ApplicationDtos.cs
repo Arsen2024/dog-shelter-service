@@ -2,7 +2,6 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AdoptionsService.Application.DTOs;
 
-// ------------------------- відповіді -------------------------
 
 public class ApplicationListItemDto
 {
@@ -16,12 +15,12 @@ public class ApplicationListItemDto
 public class ApplicationDogDto
 {
     public Guid DogId { get; set; }
-    public string DogName { get; set; } = string.Empty;   // знімок на момент заявки
+    public string DogName { get; set; } = string.Empty;
     public int Priority { get; set; }
     public DateTime AddedAt { get; set; }
 }
 
-/// <summary>Заявка з собаками (результат multi-mapping запиту).</summary>
+
 public class ApplicationDto
 {
     public Guid Id { get; set; }
@@ -61,7 +60,7 @@ public class StatusHistoryDto
     public string? Comment { get; set; }
 }
 
-/// <summary>Повні деталі заявки (результат процедури usp_GetApplicationDetails).</summary>
+
 public class ApplicationDetailsDto
 {
     public Guid Id { get; set; }
@@ -92,10 +91,10 @@ public class DogDto
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public decimal? WeightKg { get; set; }
     public DateTime SyncedAt { get; set; }
 }
 
-// ------------------------- запити (DataAnnotations) -------------------------
 
 public class ApplicationListQuery
 {

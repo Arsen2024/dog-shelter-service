@@ -16,5 +16,6 @@
     <!-- Web/API бачить лише BLL (Application); Infrastructure підтягується через нього -->
     <ProjectReference Include="..\AdoptionsService.Application\AdoptionsService.Application.csproj" />
     <ProjectReference Include="../../Platform.ServiceDefaults/Platform.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../Platform.EventBus/Platform.EventBus.csproj" />
   </ItemGroup>
 </Project>

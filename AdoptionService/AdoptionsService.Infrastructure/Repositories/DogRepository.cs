@@ -24,7 +24,7 @@ public class DogRepository(IDbSession session)
         RunAsync<IReadOnlyList<DogEntity>>(async (conn, tx) =>
         {
             var rows = await conn.QueryAsync<DogEntity>(new CommandDefinition(
-                "SELECT Id, Name, Status, SyncedAt FROM dbo.Dogs WHERE (@Status IS NULL OR Status = @Status) ORDER BY Name",
+                "SELECT Id, Name, Status, WeightKg, SyncedAt FROM dbo.Dogs WHERE (@Status IS NULL OR Status = @Status) ORDER BY Name",
                 new { Status = status }, tx, cancellationToken: ct));
             return rows.ToList();
         }, ct);
