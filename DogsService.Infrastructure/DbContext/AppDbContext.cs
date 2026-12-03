@@ -21,6 +21,7 @@ public class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
     public DbSet<KennelEntity> Kennels => Set<KennelEntity>();
     public DbSet<FeatureEntity> Features => Set<FeatureEntity>();
     public DbSet<DogFeatureEntity> DogFeatures => Set<DogFeatureEntity>();
+    public DbSet<CatalogOutboxMessage> CatalogOutbox => Set<CatalogOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace DogsService.Application.DTOs;
 
-// ------------------------- відповіді -------------------------
+
 
 public class DogDto
 {
@@ -35,7 +35,7 @@ public class DogFeatureDto
     public string? Notes { get; set; }
 }
 
-/// <summary>Картка собаки (Eager Loading: порода, вольєр, профіль, характеристики — одним запитом).</summary>
+/// <summary>Картка собаки (Eager Loading).</summary>
 public class DogDetailsDto
 {
     public Guid Id { get; set; }
@@ -54,7 +54,7 @@ public class DogDetailsDto
     public List<DogFeatureDto> Features { get; set; } = [];
 }
 
-// ------------------------- запити -------------------------
+
 
 /// <summary>Пагінація, фільтрація та сортування списку собак.</summary>
 public class DogListQuery
@@ -83,7 +83,7 @@ public class DogListQuery
     public string? SortDir { get; set; }
 }
 
-// ------------------------- команди -------------------------
+
 
 public class CreateDogProfileDto
 {
@@ -120,6 +120,12 @@ public class CreateDogDto
     public Guid? KennelId { get; set; }
 
     public CreateDogProfileDto? Profile { get; set; }
+}
+
+public sealed class RenameDogDto
+{
+    [Required, StringLength(100)]
+    public string Name { get; set; } = string.Empty;
 }
 
 public class ChangeWeightDto

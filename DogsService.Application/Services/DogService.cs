@@ -19,9 +19,10 @@ public class DogService(
     IMapper mapper,
     DogCache cache,
     IValidator<CreateDogDto> createValidator,
-    IValidator<ChangeWeightDto> weightValidator) : IDogService
+    IValidator<ChangeWeightDto> weightValidator,
+    IDogCatalogOutbox? outbox = null) : IDogService
 {
-    // ------------------------- читання -------------------------
+   
 
     public Task<PagedResult<DogDto>> GetPageAsync(DogListQuery query, CancellationToken ct)
     {
@@ -42,8 +43,8 @@ public class DogService(
             query.BreedId, query.KennelId, status, query.Search?.Trim(),
             query.SortBy, descending, query.Page, query.PageSize);
 
-        var items = await uow.Dogs.ListAsync(spec, ct);        // лише сторінка
-        var totalCount = await uow.Dogs.CountAsync(spec, ct);  // усі записи за фільтром
+        var items = await uow.Dogs.ListAsync(spec, ct);
+        var totalCount = await uow.Dogs.CountAsync(spec, ct);
 
         return PagedResult<DogDto>.Create(mapper.Map<List<DogDto>>(items), totalCount, query.Page, query.PageSize);
     }
@@ -59,7 +60,6 @@ public class DogService(
         return mapper.Map<DogDetailsDto>(dog);
     }
 
-    // ------------------------- створення -------------------------
 
     public async Task<DogDetailsDto> CreateAsync(CreateDogDto dto, CancellationToken ct)
     {
@@ -78,33 +78,55 @@ public class DogService(
 
         var color = string.Join(" & ", dto.Colors.Select(c => c.Trim().ToLowerInvariant()));
 
-        // конструктор сутності перевіряє інваріанти (DomainException → 409)
+        // конструктор сутності перевіряє інваріанти (DomainException -> 409)
         var dog = new DogEntity(name, color, dto.TailLength, dto.Weight, dto.BreedId, dto.KennelId);
 
         if (dto.Profile is { } profile)
             dog.SetProfile(profile.BirthDate, profile.Gender, profile.Description, profile.Temperament);
 
         await uow.Dogs.AddAsync(dog, ct);
+        outbox?.Enqueue(dog, DogCatalogChange.Registered);
         await cache.SaveChangeAsync(dog.Id, "create", token => uow.SaveChangesAsync(token), ct);
 
         return await GetByIdAsync(dog.Id, ct);
     }
 
-    // ------------------------- зміни -------------------------
+
+    public async Task RenameAsync(Guid id, RenameDogDto dto, CancellationToken ct)
+    {
+        var dog = await GetTrackedAsync(id, ct);
+        var previousName = dog.Name;
+        dog.Rename(dto.Name);
+        if (previousName == dog.Name)
+            return;
+
+        if (!string.Equals(previousName, dog.Name, StringComparison.OrdinalIgnoreCase) &&
+            await uow.Dogs.AnyAsync(new DogByNameSpec(dog.Name), ct))
+            throw new ConflictException($"A dog named '{dog.Name}' already exists.");
+
+        outbox?.Enqueue(dog, DogCatalogChange.Renamed);
+        await cache.SaveChangeAsync(id, "rename", token => uow.SaveChangesAsync(token), ct);
+    }
 
     public async Task ChangeWeightAsync(Guid id, ChangeWeightDto dto, CancellationToken ct)
     {
         await weightValidator.ValidateAndThrowAsync(dto, ct);
 
         var dog = await GetTrackedAsync(id, ct);
+        var previousWeight = dog.Weight;
         dog.ChangeWeight(dto.Weight);
+        if (dog.Weight != previousWeight)
+            outbox?.Enqueue(dog, DogCatalogChange.WeightChanged);
         await cache.SaveChangeAsync(id, "change weight", token => uow.SaveChangesAsync(token), ct);
     }
 
     public async Task ChangeStatusAsync(Guid id, ChangeStatusDto dto, CancellationToken ct)
     {
         var dog = await GetTrackedAsync(id, ct);
+        var previousStatus = dog.Status;
         dog.ChangeStatus(Enum.Parse<DogStatus>(dto.Status, ignoreCase: true));   // перехід перевіряє сутність
+        if (dog.Status != previousStatus)
+            outbox?.Enqueue(dog, DogCatalogChange.StatusChanged);
         await cache.SaveChangeAsync(id, "change status", token => uow.SaveChangesAsync(token), ct);
     }
 
@@ -143,11 +165,10 @@ public class DogService(
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var dog = await GetTrackedAsync(id, ct);
-        uow.Dogs.Delete(dog);                                  // AppDbContext перетворює на soft delete
+        uow.Dogs.Delete(dog);
         await cache.SaveChangeAsync(id, "delete", token => uow.SaveChangesAsync(token), ct);
     }
 
-    // ------------------------- допоміжні -------------------------
 
     private async Task<DogEntity> GetTrackedAsync(Guid id, CancellationToken ct) =>
         await uow.Dogs.GetByIdAsync(id, ct) ?? throw new EntityNotFoundException("Dog", id);

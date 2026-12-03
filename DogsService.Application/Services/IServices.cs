@@ -7,6 +7,7 @@ public interface IDogService
     Task<PagedResult<DogDto>> GetPageAsync(DogListQuery query, CancellationToken ct);
     Task<DogDetailsDto> GetByIdAsync(Guid id, CancellationToken ct);
     Task<DogDetailsDto> CreateAsync(CreateDogDto dto, CancellationToken ct);
+    Task RenameAsync(Guid id, RenameDogDto dto, CancellationToken ct);
     Task ChangeWeightAsync(Guid id, ChangeWeightDto dto, CancellationToken ct);
     Task ChangeStatusAsync(Guid id, ChangeStatusDto dto, CancellationToken ct);
     Task AssignKennelAsync(Guid id, AssignKennelDto dto, CancellationToken ct);
@@ -19,7 +20,6 @@ public interface IBreedService
 {
     Task<List<BreedDto>> GetAllAsync(CancellationToken ct);
 
-    /// <summary>includeDogs = false → 1 запит; includeDogs = true → Explicit Loading, 2 запити.</summary>
     Task<BreedWithDogsDto> GetByIdAsync(Guid id, bool includeDogs, CancellationToken ct);
 }
 
